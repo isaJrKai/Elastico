@@ -100,8 +100,8 @@ function validateRecord(record: ForecastEvaluationRecord): void {
 
   const forecastedAt = timestamp(record.forecastedAt, 'forecastedAt')
   const kickoffAt = timestamp(record.kickoffAt, 'kickoffAt')
-  if (forecastedAt > kickoffAt) {
-    throw new Error('Pre-match forecast timestamp cannot be after kickoff')
+  if (forecastedAt >= kickoffAt) {
+    throw new Error('Pre-match forecast timestamp must be strictly before kickoff')
   }
 
   validateProbabilities(record.model.probabilities, 'Model')
@@ -225,6 +225,16 @@ export function evaluateForecasts(
   if (records.length === 0) throw new Error('At least one forecast is required')
 
   for (const record of records) validateRecord(record)
+
+  const modelVersions = new Set(records.map(record => record.model.version))
+  if (modelVersions.size !== 1) {
+    throw new Error('An evaluation batch must contain exactly one model version')
+  }
+
+  const fixtureIds = records.map(record => record.fixtureId)
+  if (new Set(fixtureIds).size !== fixtureIds.length) {
+    throw new Error('An evaluation batch may contain only one pre-match forecast per fixture')
+  }
 
   const calibrationBins = options.calibrationBins ?? 10
   if (!Number.isInteger(calibrationBins) || calibrationBins < 2 || calibrationBins > 100) {
