@@ -27,6 +27,7 @@ export interface PreMatchForecastContext {
     sourceId: string | null
     competition: string
     competitionCode: string
+    season: string | null
     kickoffAt: string
   }
   home: {
@@ -41,6 +42,7 @@ export interface PreMatchForecastContext {
     teamId: string
     name: string
     xgPerGame: ForecastFeature
+    xgaPerGame: ForecastFeature
     goalsConcededPerGame: ForecastFeature
     elo: ForecastFeature
   }
