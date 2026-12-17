@@ -275,8 +275,6 @@ export function fitBayesianAttackDefence(
 
   const attackGoals = new Map<string, number>()
   const defenceGoalsConceded = new Map<string, number>()
-  const attackExposure = new Map<string, number>()
-  const defenceExposure = new Map<string, number>()
   const teamMatches = new Map<string, number>()
   const teamEffectiveMatches = new Map<string, number>()
   let weightedHomeGoals = 0
