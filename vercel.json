@@ -1,12 +1,59 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": true
   },
   "framework": "nextjs",
-  "crons": [
-    {
-      "path": "/api/cron/sync",
-      "schedule": "0 0 * * *"
+  "schedules": {
+    "elastico-fixtures": {
+      "schedule": "0 */2 * * *",
+      "path": "/api/cron/sync/fixtures",
+      "requestMethod": "POST"
+    },
+    "elastico-standings": {
+      "schedule": "0 0 * * *",
+      "path": "/api/cron/sync/standings",
+      "requestMethod": "POST"
+    },
+    "elastico-teams": {
+      "schedule": "0 1 * * *",
+      "path": "/api/cron/sync/teams",
+      "requestMethod": "POST"
+    },
+    "elastico-players": {
+      "schedule": "0 2 * * *",
+      "path": "/api/cron/sync/players",
+      "requestMethod": "POST"
+    },
+    "elastico-odds": {
+      "schedule": "0 3 * * *",
+      "path": "/api/cron/sync/odds",
+      "requestMethod": "POST"
+    },
+    "elastico-understat-pl": {
+      "schedule": "0 4 * * 1",
+      "path": "/api/cron/sync/understat-pl",
+      "requestMethod": "POST"
+    },
+    "elastico-understat-liga": {
+      "schedule": "0 4 * * 2",
+      "path": "/api/cron/sync/understat-liga",
+      "requestMethod": "POST"
+    },
+    "elastico-understat-sa": {
+      "schedule": "0 4 * * 3",
+      "path": "/api/cron/sync/understat-sa",
+      "requestMethod": "POST"
+    },
+    "elastico-understat-bl": {
+      "schedule": "0 4 * * 4",
+      "path": "/api/cron/sync/understat-bl",
+      "requestMethod": "POST"
+    },
+    "elastico-understat-l1": {
+      "schedule": "0 4 * * 5",
+      "path": "/api/cron/sync/understat-l1",
+      "requestMethod": "POST"
     }
-  ]
+  }
 }
