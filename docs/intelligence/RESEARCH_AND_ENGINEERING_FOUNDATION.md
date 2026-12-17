@@ -216,3 +216,17 @@ Every model release must pass all of the following:
 - Do not execute schema changes or production data mutations until the feature snapshot and forecast-audit model are designed and migration safety is reviewed.
 
 **The standard is not “more advanced mathematics.” The standard is a more accurate, calibrated, explainable forecast on genuinely unseen matches.**
+
+
+### Hugging Face dataset candidates — inspected December 17, 2026
+
+These are discovery candidates. None should be loaded into the production database until file integrity, source provenance, point-in-time fields, upstream permissions and entity coverage have been validated.
+
+- **[StatsBomb Open Data Shots](https://huggingface.co/datasets/Ojogor/statsbomb-open-data-shots)** — the dataset card exposes 88,023 shot examples, shot geometry/context fields and StatsBomb xG labels; the viewer shows 70.4k training rows and the declared licence is CC BY-SA 4.0. This is the strongest initial candidate for a controlled xG-method benchmark, but it is a third-party transformation. Reconcile match IDs, shots, labels and split methodology against [StatsBomb's official open-data repository](https://github.com/hudl/open-data) before use. Respect the share-alike licence for redistributed derived datasets.
+- **[World Football Database — openly licensed results subset](https://huggingface.co/datasets/mattcrawford/world-football-match-results)** — the card describes 114,654 completed results across 57 competitions, built November 21, 2026, under CC BY 4.0. It deliberately excludes football-data.co.uk and commercial API-Football rows, and documents source provenance per row. This is a promising independent results baseline. The Hugging Face preview currently fails CSV feature extraction, so the raw files, checksums and row counts must be validated before adopting it.
+- **[English Football Analytics Open Data / Matchday Nightly](https://huggingface.co/datasets/nightlydata/english-football-analytics-open-data)** — CC BY 4.0, last card update December 15, 2026, covering the Premier League and EFL Championship with 43 tables including ratings, xG, results and the publisher's prediction record. Use as an external comparison and schema reference only after auditing its methodology. It is a recently published self-maintained dataset, not independent ground truth, and its own forecasts must not be treated as evidence of skill without reproducing its backtest.
+- **[Global Football Data Lake](https://huggingface.co/datasets/eatpizzanot/soccer-dataset)** — the card advertises 673,966 fixtures and a `known_at` field/QA process, but also states that its xG field is a coarse provider estimate rather than real per-shot xG. It combines API-Football and football-data.co.uk material, so both field provenance and upstream usage rights require review. It must not be used as a shot-level xG training target, and future or unplayed rows must be excluded from any historical backtest.
+
+A useful negative finding: the Hugging Face **Club Football Match Data 2000–2025** page currently reports a dataset-generation cast error because CSV files do not share a consistent schema. Do not treat its attractive headline row count as usable evidence until the raw files are normalized and independently validated.
+
+For predictive validation, prefer the user's own timestamped match/odds snapshots plus independently verified, licensed historical results. External public datasets are for reproducible benchmarking and feature research—not for silently replacing ELASTICO's source-of-truth records.
