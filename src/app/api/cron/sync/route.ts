@@ -48,10 +48,21 @@ function checkTimeout() {
 // ── Cron Secret Validation ──────────────────────────────────────────────────
 
 function validateCron(req: NextRequest): boolean {
-  const secret = req.headers.get('x-cron-secret')
-  const expected = process.env.CRON_SECRET || 'elastico-cron-2024'
-  // Accept the expected secret OR the well-known default (for backward compat)
-  return secret === expected || secret === 'elastico-cron-2024'
+  const expected = process.env.CRON_SECRET
+  if (!expected || expected.length < 32) return false
+
+  const authorization = req.headers.get('authorization') || ''
+  const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+  const internal = req.headers.get('x-cron-secret') || ''
+  const provided = bearer || internal
+  if (!provided || provided.length !== expected.length) return false
+
+  // Constant-time comparison for equal-length secrets.
+  let mismatch = 0
+  for (let index = 0; index < expected.length; index++) {
+    mismatch |= expected.charCodeAt(index) ^ provided.charCodeAt(index)
+  }
+  return mismatch === 0
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -892,258 +903,199 @@ async function logSync(
 // MAIN HANDLER
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export async function GET(req: NextRequest) {
-  // 1. Validate cron secret (skip if ?force=true for manual triggers)
-  const forceSync = new URL(req.url).searchParams.get('force') === 'true'
-  if (!forceSync && !validateCron(req)) {
+export async function runSyncTask(req: NextRequest, requestedTask = 'fixtures') {
+  const taskName = requestedTask.toLowerCase()
+  const understatMatch = /^understat-(pl|liga|sa|bl|l1)$/.exec(taskName)
+  const task = understatMatch ? 'understat' : taskName
+  const allowedTasks = new Set(['fixtures', 'standings', 'teams', 'players', 'odds', 'understat'])
+
+  if (!allowedTasks.has(task)) {
+    return NextResponse.json({ success: false, error: 'Unknown sync task', task: taskName }, { status: 400 })
+  }
+  if (!validateCron(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const summary: any = {
-    success: true,
-    syncs: {
-      fixtures: { source: 'none', created: 0, updated: 0 },
-      standings: { source: 'none', created: 0, updated: 0 },
-      teams: { source: 'none', created: 0, updated: 0 },
-      players: { source: 'none', created: 0, updated: 0 },
-      understat: { source: 'none', resolved: 0, unresolved: 0, updated: 0 },
-    },
-    durationMs: 0,
-  }
-
-  try {
-    // ═══ 2. API-Sports: Fixtures + Standings + Teams + Players ═══
-    let apiSportsAvailable = false
-
-    // 2a. Fixtures (live + today's top 5 leagues)
-    try {
-      const fixResult = await syncFixturesFromApiSports()
-      if (fixResult.processed > 0) {
-        apiSportsAvailable = true
-        summary.syncs.fixtures = {
-          source: 'api-sports',
-          created: fixResult.created,
-          updated: fixResult.updated,
-        }
-        await logSync('api-sports', 'fixtures', 'success', fixResult.processed, fixResult.created, fixResult.updated)
+  const startedAt = Date.now()
+  return syncRunContext.run(
+    { startedAt, deadline: startedAt + TIMEOUT_MS },
+    async () => {
+      const summary: Record<string, any> = {
+        success: true,
+        task: taskName,
+        source: 'none',
+        syncs: {},
+        durationMs: 0,
       }
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) {
-        console.warn('[SYNC] API-Sports fixtures timeout')
-        await logSync('api-sports', 'fixtures', 'partial', 0, 0, 0, err.message)
-      } else {
-        console.warn('[SYNC] API-Sports fixtures failed:', err.message)
-      }
-    }
 
-    // 2b. Standings (top 10 leagues — only if API-Sports is working)
-    if (apiSportsAvailable) {
       try {
-        const stResult = await syncStandingsFromApiSports()
-        summary.syncs.standings = {
-          source: 'api-sports',
-          created: stResult.created,
-          updated: stResult.updated,
-        }
-        await logSync('api-sports', 'standings', 'success', stResult.created, stResult.created, stResult.updated)
-      } catch (err: any) {
-        if (err.message?.includes('timeout')) {
-          console.warn('[SYNC] API-Sports standings timeout')
-          await logSync('api-sports', 'standings', 'partial', 0, 0, 0, err.message)
-        } else {
-          console.warn('[SYNC] API-Sports standings failed:', err.message)
-        }
-      }
-    }
+        // Fail fast when the database is unavailable; never report an external
+        // provider fetch as a successful persisted sync if writes cannot work.
+        await db.$queryRaw`SELECT 1`
 
-    // 2c. Teams (top 5 leagues — venue info, country, etc.)
-    if (apiSportsAvailable) {
-      try {
-        const tmResult = await syncTeamsFromApiSports()
-        summary.syncs.teams = {
-          source: 'api-sports',
-          created: tmResult.created,
-          updated: tmResult.updated,
-        }
-        await logSync('api-sports', 'teams', 'success', tmResult.created + tmResult.updated, tmResult.created, tmResult.updated)
-      } catch (err: any) {
-        if (err.message?.includes('timeout')) {
-          console.warn('[SYNC] API-Sports teams timeout')
-        } else {
-          console.warn('[SYNC] API-Sports teams failed:', err.message)
-        }
-      }
-    }
-
-    // 2d. Player stats (top scorers, top 5 leagues)
-    if (apiSportsAvailable) {
-      try {
-        const plResult = await syncPlayersFromApiSports()
-        summary.syncs.players = {
-          source: 'api-sports',
-          created: plResult.created,
-          updated: plResult.updated,
-        }
-        await logSync('api-sports', 'players', 'success', plResult.created + plResult.updated, plResult.created, plResult.updated)
-      } catch (err: any) {
-        if (err.message?.includes('timeout')) {
-          console.warn('[SYNC] API-Sports players timeout')
-        } else {
-          console.warn('[SYNC] API-Sports players failed:', err.message)
-        }
-      }
-    }
-
-    // ═══ 2.5 Build Canonical Entities (after teams exist) ═══
-    try {
-      checkTimeout()
-      const canonResult = await buildCanonicalEntities(db)
-      summary.syncs.canonical = {
-        source: 'canonical',
-        canonicalTeams: canonResult.canonicalTeamsCreated,
-        identities: canonResult.identitiesCreated,
-      }
-      console.log(`[SYNC] Canonical: ${canonResult.canonicalTeamsCreated} teams, ${canonResult.identitiesCreated} identities`)
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) throw err
-      console.warn('[SYNC] Canonical entity build failed:', err.message)
-    }
-
-    // ═══ 3. Understat Analytical Enrichment ═══
-    try {
-      checkTimeout()
-      const usResult = await syncUnderstatAnalytics()
-      summary.syncs.understat = {
-        source: 'understat',
-        resolved: usResult.resolved,
-        unresolved: usResult.unresolved,
-        updated: usResult.updated,
-      }
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) {
-        console.warn('[SYNC] Understat timeout')
-        await logSync('understat', 'team_analytics', 'partial', 0, 0, 0, err.message)
-      } else {
-        console.warn('[SYNC] Understat failed:', err.message)
-      }
-    }
-
-    // ═══ 3.5 Odds Snapshot (The Odds API — key configured, sync never triggered) ═══
-    try {
-      checkTimeout()
-      const { fetchSoccerOdds } = await import('@/lib/the-odds-api')
-      const rawOdds = await fetchSoccerOdds()
-      let oddsSaved = 0
-      const now = new Date()
-      for (const o of rawOdds.slice(0, 50)) { // Limit to 50 to stay within time budget
-        checkTimeout()
-        let homeWin: number | null = null
-        let draw: number | null = null
-        let awayWin: number | null = null
-        let bookmaker = ''
-        for (const bm of o.bookmakers || []) {
-          for (const market of bm.markets || []) {
-            if (market.key === 'h2h' && !homeWin) {
-              const h = market.outcomes.find((x: { name: string }) => x.name === o.home_team)
-              const d = market.outcomes.find((x: { name: string }) => x.name === 'Draw')
-              const a = market.outcomes.find((x: { name: string }) => x.name === o.away_team)
-              if (h && a) {
-                homeWin = h.price > 0 ? (h.price / 100) + 1 : (100 / Math.abs(h.price)) + 1
-                draw = d ? (d.price > 0 ? (d.price / 100) + 1 : (100 / Math.abs(d.price)) + 1) : null
-                awayWin = a.price > 0 ? (a.price / 100) + 1 : (100 / Math.abs(a.price)) + 1
-                bookmaker = bm.title
-              }
+        if (task === 'fixtures') {
+          let result: any = null
+          if (process.env.API_SPORTS_KEY) {
+            try {
+              result = await syncFixturesFromApiSports()
+              summary.source = 'api-sports'
+            } catch (error) {
+              console.warn('[SYNC] API-Sports fixtures unavailable; trying ESPN:', error)
             }
           }
-          if (homeWin) break
+
+          if (!result) {
+            const espn = await syncFixturesFromESPN()
+            result = { ...espn, failed: 0, truncated: false, providerSucceeded: true }
+            summary.source = 'espn'
+          }
+
+          summary.syncs.fixtures = { source: summary.source, ...result }
+          await logSync(
+            summary.source,
+            'fixtures',
+            result.failed > 0 ? 'partial' : 'success',
+            result.processed + result.failed,
+            result.created,
+            result.updated,
+            result.failed > 0 ? `${result.failed} fixture writes failed` : undefined,
+          )
+          if (result.failed > 0) summary.success = false
+        } else if (task === 'standings') {
+          if (process.env.API_SPORTS_KEY) {
+            const result = await syncStandingsFromApiSports()
+            summary.source = 'api-sports'
+            summary.syncs.standings = { source: summary.source, ...result }
+            await logSync(summary.source, 'standings', 'success', result.created + result.updated, result.created, result.updated)
+          } else {
+            const result = await syncStandingsFromESPN()
+            summary.source = 'espn'
+            summary.syncs.standings = { source: summary.source, ...result }
+            await logSync(summary.source, 'standings', 'success', result.created, result.created, 0)
+          }
+        } else if (task === 'teams') {
+          if (!process.env.API_SPORTS_KEY) {
+            summary.syncs.teams = { source: 'not-configured', status: 'skipped', reason: 'API_SPORTS_KEY is not configured; read endpoints use live ESPN fallbacks.' }
+          } else {
+            const result = await syncTeamsFromApiSports()
+            const canonical = await buildCanonicalEntities(db)
+            summary.source = 'api-sports'
+            summary.syncs.teams = { source: summary.source, ...result }
+            summary.syncs.canonical = {
+              source: 'canonical',
+              canonicalTeams: canonical.canonicalTeamsCreated,
+              identities: canonical.identitiesCreated,
+            }
+            await logSync(summary.source, 'teams', 'success', result.created + result.updated, result.created, result.updated)
+          }
+        } else if (task === 'players') {
+          if (!process.env.API_SPORTS_KEY) {
+            summary.syncs.players = { source: 'not-configured', status: 'skipped', reason: 'API_SPORTS_KEY is not configured; player routes use live ESPN fallbacks.' }
+          } else {
+            const result = await syncPlayersFromApiSports()
+            summary.source = 'api-sports'
+            summary.syncs.players = { source: summary.source, ...result }
+            await logSync(summary.source, 'players', 'success', result.created + result.updated, result.created, result.updated)
+          }
+        } else if (task === 'understat') {
+          const leagueCode = understatMatch?.[1]?.toUpperCase()
+          if (!leagueCode) {
+            return NextResponse.json({ success: false, error: 'An understat league task is required.' }, { status: 400 })
+          }
+          const result = await syncUnderstatAnalytics(leagueCode)
+          summary.source = 'understat'
+          summary.syncs.understat = { source: 'understat', league: leagueCode, ...result }
+        } else if (task === 'odds') {
+          if (!process.env.THE_ODDS_API_KEY) {
+            summary.syncs.odds = { source: 'not-configured', status: 'skipped', reason: 'THE_ODDS_API_KEY is not configured.' }
+          } else {
+            checkTimeout()
+            const { fetchSoccerOdds } = await import('@/lib/the-odds-api')
+            const rawOdds = await fetchSoccerOdds()
+            let oddsSaved = 0
+            let oddsFailed = 0
+            const fetchedAt = new Date()
+            for (const event of rawOdds.slice(0, 50)) {
+              checkTimeout()
+              let homeWin: number | null = null
+              let draw: number | null = null
+              let awayWin: number | null = null
+              let bookmaker = ''
+              for (const book of event.bookmakers || []) {
+                for (const market of book.markets || []) {
+                  if (market.key !== 'h2h' || homeWin !== null) continue
+                  const home = market.outcomes.find((item: { name: string }) => item.name === event.home_team)
+                  const tie = market.outcomes.find((item: { name: string }) => item.name === 'Draw')
+                  const away = market.outcomes.find((item: { name: string }) => item.name === event.away_team)
+                  if (home && away) {
+                    homeWin = home.price > 0 ? home.price / 100 + 1 : 100 / Math.abs(home.price) + 1
+                    draw = tie ? (tie.price > 0 ? tie.price / 100 + 1 : 100 / Math.abs(tie.price) + 1) : null
+                    awayWin = away.price > 0 ? away.price / 100 + 1 : 100 / Math.abs(away.price) + 1
+                    bookmaker = book.title
+                  }
+                }
+                if (homeWin !== null) break
+              }
+              if (homeWin === null || awayWin === null) continue
+              try {
+                await db.oddsSnapshot.create({
+                  data: {
+                    externalId: event.id,
+                    source: 'the-odds-api',
+                    sportKey: event.sport_key,
+                    homeTeam: event.home_team,
+                    awayTeam: event.away_team,
+                    commenceTime: event.commence_time ? new Date(event.commence_time) : null,
+                    homeWinOdds: homeWin,
+                    drawOdds: draw,
+                    awayWinOdds: awayWin,
+                    bookmaker,
+                    rawData: JSON.stringify(event.bookmakers?.slice(0, 2) || []),
+                    fetchedAt,
+                  },
+                })
+                oddsSaved++
+              } catch (error) {
+                // Duplicate snapshots at the same fetch time are expected;
+                // other failures are counted and surfaced rather than hidden.
+                oddsFailed++
+                console.warn('[SYNC/Odds] Snapshot write failed:', error)
+              }
+            }
+            summary.source = 'the-odds-api'
+            summary.syncs.odds = { source: summary.source, saved: oddsSaved, failed: oddsFailed }
+            await logSync(summary.source, 'odds', oddsFailed ? 'partial' : 'success', oddsSaved + oddsFailed, oddsSaved, 0)
+            if (oddsFailed > 0) summary.success = false
+          }
         }
-        if (!homeWin) continue
+
+        summary.durationMs = elapsed()
+        console.log(`[SYNC/${taskName}] Complete in ${summary.durationMs}ms`, JSON.stringify(summary.syncs))
+        return NextResponse.json(summary, { status: summary.success ? 200 : 502 })
+      } catch (error) {
+        const duration = elapsed()
+        const message = error instanceof Error ? error.message : String(error)
+        console.error(`[SYNC/${taskName}] Failed after ${duration}ms:`, error)
+        summary.success = false
+        summary.durationMs = duration
+        summary.error = message
         try {
-          await db.oddsSnapshot.create({
-            data: {
-              externalId: o.id,
-              source: 'the-odds-api',
-              sportKey: o.sport_key,
-              homeTeam: o.home_team,
-              awayTeam: o.away_team,
-              commenceTime: o.commence_time ? new Date(o.commence_time) : null,
-              homeWinOdds: homeWin,
-              drawOdds: draw,
-              awayWinOdds: awayWin,
-              bookmaker,
-              rawData: JSON.stringify(o.bookmakers?.slice(0, 2) || []),
-              fetchedAt: now,
-            },
-          })
-          oddsSaved++
-        } catch {
-          // Duplicate snapshot — already exists
+          await logSync(summary.source || task, task, 'error', 0, 0, 0, message)
+        } catch (logError) {
+          console.error('[SYNC] Failed to persist failure log:', logError)
         }
+        return NextResponse.json(summary, { status: 500 })
       }
-      summary.syncs.odds = { source: 'the-odds-api', saved: oddsSaved }
-      await logSync('the-odds-api', 'odds', 'success', oddsSaved, oddsSaved, 0)
-      console.log(`[SYNC] Odds: ${oddsSaved} snapshots saved`)
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) {
-        console.warn('[SYNC] Odds timeout')
-      } else {
-        console.error('[SYNC] Odds failed:', err)
-        await logSync('the-odds-api', 'odds', 'error', 0, 0, 0, String(err))
-      }
-    }
-
-    // ═══ 4. ESPN Fallback — only if API-Sports didn't return fixtures ═══
-    if (!apiSportsAvailable) {
-      try {
-        const espnResult = await syncFixturesFromESPN()
-        summary.syncs.fixtures = {
-          source: 'espn',
-          created: espnResult.created,
-          updated: espnResult.updated,
-        }
-        await logSync('espn', 'fixtures', 'success', espnResult.processed, espnResult.created, espnResult.updated)
-      } catch (err: any) {
-        console.error('[SYNC] ESPN fixtures failed:', err)
-        await logSync('espn', 'fixtures', 'error', 0, 0, 0, String(err))
-        summary.syncs.fixtures.error = String(err)
-      }
-
-      // ESPN Standings fallback
-      try {
-        const standingsResult = await syncStandingsFromESPN()
-        summary.syncs.standings = {
-          source: 'espn',
-          created: standingsResult.created,
-          updated: 0,
-        }
-        await logSync('espn', 'standings', 'success', standingsResult.created, standingsResult.created, 0)
-      } catch (err: any) {
-        if (err.message?.includes('timeout')) {
-          console.warn('[SYNC] ESPN standings timeout')
-          await logSync('espn', 'standings', 'partial', 0, 0, 0, err.message)
-        } else {
-          console.error('[SYNC] ESPN standings failed:', err)
-          await logSync('espn', 'standings', 'error', 0, 0, 0, String(err))
-        }
-      }
-    }
-
-    summary.durationMs = elapsed()
-    console.log(`[SYNC] Complete in ${summary.durationMs}ms`, JSON.stringify(summary.syncs))
-
-    return NextResponse.json(summary)
-  } catch (error) {
-    const duration = elapsed()
-    console.error(`[SYNC] Fatal error after ${duration}ms:`, error)
-    summary.success = false
-    summary.durationMs = duration
-    summary.error = error instanceof Error ? error.message : String(error)
-    return NextResponse.json(summary, { status: 500 })
-  }
+    },
+  )
 }
 
-// Also allow POST for manual triggering
+export async function GET(req: NextRequest) {
+  const task = req.nextUrl.searchParams.get('task') || 'fixtures'
+  return runSyncTask(req, task)
+}
+
+// Also allow POST for manual triggering with the same CRON_SECRET gate.
 export async function POST(req: NextRequest) {
-  return GET(req)
+  return runSyncTask(req, req.nextUrl.searchParams.get('task') || 'fixtures')
 }
-
