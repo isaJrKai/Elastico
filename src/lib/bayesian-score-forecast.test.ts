@@ -121,7 +121,7 @@ test('declines to forecast when the posterior has insufficient data', () => {
   assert.equal(sparse.status, 'insufficient-data')
   assert.throws(
     () => forecastBayesianPosteriorPredictive({ ...ctx, bayesianStrength: sparse }, { sampleCount: 1000 }),
-    /Insufficient completed historical matches/,
+    /insufficient data/,
   )
 })
 
