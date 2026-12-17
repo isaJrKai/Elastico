@@ -320,49 +320,64 @@ export function fitBayesianAttackDefence(
 
   for (let iteration = 1; iteration <= maxIterations; iteration++) {
     iterations = iteration
+
+    // Accumulate all team exposure terms in one pass over matches. This keeps
+    // each variational iteration O(number of matches), not O(teams × matches).
+    const nextAttackRates = new Map<string, number>()
+    const nextDefenceRates = new Map<string, number>()
+    for (const teamId of teamIds) {
+      nextAttackRates.set(teamId, attackPriorRate)
+      nextDefenceRates.set(teamId, defencePriorRate)
+    }
+
+    const homeAdvantageLog = gammaPosterior(homeAdvantage).meanLog
+    let homeAdvantageExposure = 0
+
+    for (const { match, weight } of weightedMatches) {
+      const homeAttackLog = gammaPosterior(attack.get(match.homeTeamId)!).meanLog
+      const awayAttackLog = gammaPosterior(attack.get(match.awayTeamId)!).meanLog
+      const homeDefenceLog = gammaPosterior(defence.get(match.homeTeamId)!).meanLog
+      const awayDefenceLog = gammaPosterior(defence.get(match.awayTeamId)!).meanLog
+
+      add(
+        nextAttackRates,
+        match.homeTeamId,
+        baseGoalRate * weight * expFinite(awayDefenceLog + homeAdvantageLog),
+      )
+      add(
+        nextAttackRates,
+        match.awayTeamId,
+        baseGoalRate * weight * expFinite(homeDefenceLog),
+      )
+      add(
+        nextDefenceRates,
+        match.homeTeamId,
+        baseGoalRate * weight * expFinite(awayAttackLog),
+      )
+      add(
+        nextDefenceRates,
+        match.awayTeamId,
+        baseGoalRate * weight * expFinite(homeAttackLog + homeAdvantageLog),
+      )
+      homeAdvantageExposure += weight * expFinite(homeAttackLog + awayDefenceLog)
+    }
+
     const nextAttack = new Map<string, FactorState>()
     const nextDefence = new Map<string, FactorState>()
-
     for (const teamId of teamIds) {
-      let attackRate = attackPriorRate
-      let defenceRate = defencePriorRate
-
-      for (const { match, weight } of weightedMatches) {
-        if (match.homeTeamId === teamId) {
-          const opponentDefence = gammaPosterior(defence.get(match.awayTeamId)!).meanLog
-          const homeLog = gammaPosterior(homeAdvantage).meanLog
-          attackRate += baseGoalRate * weight * expFinite(opponentDefence + homeLog)
-          const opponentAttack = gammaPosterior(attack.get(match.awayTeamId)!).meanLog
-          defenceRate += baseGoalRate * weight * expFinite(opponentAttack)
-        } else if (match.awayTeamId === teamId) {
-          const opponentDefence = gammaPosterior(defence.get(match.homeTeamId)!).meanLog
-          attackRate += baseGoalRate * weight * expFinite(opponentDefence)
-          const opponentAttack = gammaPosterior(attack.get(match.homeTeamId)!).meanLog
-          const homeLog = gammaPosterior(homeAdvantage).meanLog
-          defenceRate += baseGoalRate * weight * expFinite(opponentAttack + homeLog)
-        }
-      }
-
       nextAttack.set(teamId, {
         shape: attackPriorShape + (attackGoals.get(teamId) ?? 0),
-        rate: attackRate,
+        rate: nextAttackRates.get(teamId)!,
       })
       nextDefence.set(teamId, {
         shape: defencePriorShape + (defenceGoalsConceded.get(teamId) ?? 0),
-        rate: defenceRate,
+        rate: nextDefenceRates.get(teamId)!,
       })
     }
 
     const nextHomeAdvantage: FactorState = {
       shape: homeAdvantagePriorShape + weightedHomeGoals,
-      rate: homeAdvantagePriorRate + baseGoalRate * weightedMatches.reduce(
-        (sum, { match, weight }) => {
-          const homeAttack = gammaPosterior(attack.get(match.homeTeamId)!).meanLog
-          const awayDefence = gammaPosterior(defence.get(match.awayTeamId)!).meanLog
-          return sum + weight * expFinite(homeAttack + awayDefence)
-        },
-        0,
-      ),
+      rate: homeAdvantagePriorRate + baseGoalRate * homeAdvantageExposure,
     }
 
     let maxChange = Math.abs(
