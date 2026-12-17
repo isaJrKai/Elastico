@@ -57,6 +57,19 @@ The following findings were checked against the repository files on the reviewed
 
 The current API-Sports client reads `API_SPORTS_KEY` server-side. Reconfiguring that key will improve access to API-Sports data, but it will not solve these architectural or statistical problems. Do not expose provider keys in the browser or commit them to Git.
 
+
+
+### Additional verified finding: persisted ELO is not a trustworthy dynamic rating
+
+A second pass traced `src/app/api/predictions/compute/route.ts`, `src/lib/predictions.ts`, and the prior product-truth audit:
+
+- The compute route checks that team aggregate history appears recent and sourced, but then reads `Team.eloRating` directly. That does not prove the rating itself was calculated from the same point-in-time history.
+- The August 2026 product-truth audit states that the stored team ELO values originated as hand-crafted seed values and had no live rating-update process. The current `prisma/seed.ts` has since been reduced to application defaults, but existing database rows may still contain legacy ratings.
+- `calculateElo()` returns `homeEloNew` and `awayEloNew` as though the home team won. That is only a hypothetical update and must never be persisted as an actual rating without the observed match result.
+- The compute endpoint labels output as a statistical baseline not trained or independently validated. Preserve that disclosure.
+
+A new pure helper, `src/lib/rolling-elo.ts`, reconstructs same-competition ratings chronologically from historical results. It excludes a result if its kickoff was at/after the forecast timestamp or if ELASTICO only ingested it after that timestamp. It is a testable baseline, not yet wired into the production endpoint. Its first release must compare its rolling forecasts against the old rating and market baselines before replacing anything.
+
 ## 3. Research foundation (2020–2026)
 
 These are the first research anchors for the implementation. They are selected for direct relevance to football scoring, live forecasting, market comparison, crash-game expected value, and probabilistic computation.
