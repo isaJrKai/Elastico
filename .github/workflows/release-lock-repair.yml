@@ -1,0 +1,68 @@
+name: Release lock repair and verification
+
+on:
+  push:
+    branches:
+      - fix/production-reliability-2026-12-17
+
+permissions:
+  contents: write
+
+concurrency:
+  group: elastico-release-lock-repair
+  cancel-in-progress: false
+
+jobs:
+  resolve-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out release branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/production-reliability-2026-12-17
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Resolve patched dependency graph
+        run: |
+          npm install --package-lock-only --ignore-scripts --legacy-peer-deps
+          npm audit fix --package-lock-only --ignore-scripts --legacy-peer-deps
+
+      - name: Install exact lockfile
+        run: npm ci --legacy-peer-deps
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/elastico
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/elastico
+          JWT_SECRET: ci-only-not-a-real-secret
+          CRON_SECRET: ci-only-not-a-real-secret
+          ENV_CHECK_TOKEN: ci-only-not-a-real-secret
+
+      - name: Commit verified lockfile
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: regenerate patched dependency lockfile"
+            git push origin HEAD:fix/production-reliability-2026-12-17
+          fi
