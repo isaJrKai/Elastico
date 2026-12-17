@@ -34,8 +34,12 @@ const LIVE_STATUSES: Record<string, LiveMatchPeriod> = {
 export async function GET(request: NextRequest, context: RouteContext) {
   const auth = await authenticateRequest(request)
   if (auth instanceof Response) return auth
+  if (auth.user.role !== 'admin') {
+    return NextResponse.json({ error: 'This research endpoint is restricted to administrators.' }, { status: 403 })
+  }
 
-  const limit = rateLimit('intelligence-live-forecast:' + auth.user.id, 6, 60_000)
+  // Direct provider polling is only for controlled research; the shared collector is a later stage.
+  const limit = rateLimit('intelligence-live-forecast:' + auth.user.id, 1, 60_000)
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Rate limited', retryAfterMs: limit.retryAfterMs },
