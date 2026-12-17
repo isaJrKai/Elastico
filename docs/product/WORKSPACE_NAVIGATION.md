@@ -36,7 +36,7 @@ These destinations continue to render their existing views. This navigation chan
 
 News and Community form one discovery area. Alerts, achievements, exports, and admin/system tools stay reachable under More or the account menu without competing with match analysis for attention.
 
-The command palette indexes every authenticated destination and match search. Hiding a destination from the default sidebar is not removal: users can still search for it directly.
+The command palette indexes every destination available to the current user and supports match search. Admin-only destinations appear only for administrators. Hiding a destination from the default sidebar is not removal: authorised users can still search for it directly.
 
 ## Implementation guardrails
 
