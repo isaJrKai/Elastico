@@ -262,10 +262,13 @@ export async function loadPreMatchForecastContext(
     }
   }
 
+  // The identity guard above returns when competitionCode is null.
+  const resolvedCompetitionCode = competitionCode!
+
   const historicalRows = await prisma.match.findMany({
     where: {
       source,
-      competitionCode,
+      resolvedCompetitionCode,
       status: 'finished',
       date: { lt: forecastedAt },
       lastSyncedAt: { lte: forecastedAt },
@@ -290,7 +293,7 @@ export async function loadPreMatchForecastContext(
     .filter(row => row.date !== null)
     .map(row => ({
       fixtureId: row.id,
-      competitionCode,
+      resolvedCompetitionCode,
       kickoffAt: row.date!,
       availableAt: row.lastSyncedAt,
       homeTeamId: row.homeTeamId,
@@ -306,7 +309,7 @@ export async function loadPreMatchForecastContext(
     ? null
     : computeRollingElo(history, {
         fixtureId: target.id,
-        competitionCode,
+        resolvedCompetitionCode,
         forecastedAt,
         kickoffAt: target.date,
         homeTeamId: homeTeam.id,
@@ -348,7 +351,7 @@ export async function loadPreMatchForecastContext(
       season: target.season || '__missing_season__',
       truthClass: { in: ['REAL', 'DERIVED'] },
       syncedAt: { lte: forecastedAt },
-      leagueCode: competitionCode,
+      leagueCode: resolvedCompetitionCode,
     },
     select: {
       teamId: true,
