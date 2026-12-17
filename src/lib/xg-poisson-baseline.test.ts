@@ -42,6 +42,8 @@ function context(overrides: Partial<PreMatchForecastContext> = {}): PreMatchFore
       goalsConcededPerGame: feature(1.4),
       elo: feature(1480),
     },
+    bayesianStrength: null,
+    bayesianStrengthReason: null,
     odds: {
       decimal: { home: 2.1, draw: 3.4, away: 3.6 },
       marginAdjusted: { home: 0.45, draw: 0.28, away: 0.27 },
