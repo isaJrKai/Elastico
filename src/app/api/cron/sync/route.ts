@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { db } from '@/lib/db'
 import {
   ESPN_LEAGUES,
@@ -7,7 +8,7 @@ import {
 } from '@/lib/football-data'
 import {
   fetchLiveFixtures,
-  fetchFixtures,
+  fetchTodayFixtures,
   fetchStandings as fetchASStandings,
   fetchTopScorers,
   fetchLeagueTeams,
@@ -25,18 +26,22 @@ import { fetchLeagueTeams as fetchUnderstatLeagueTeams, computeTeamXgFromMatches
 import { resolveUnderstatTeams } from '@/lib/entity-resolution'
 import { buildCanonicalEntities, linkUnderstatToCanonical, classifyFreshness } from '@/lib/canonical-entity'
 
-export const maxDuration = 25 // Vercel hobby limit safety margin
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
-const SYNC_START = Date.now()
-const TIMEOUT_MS = 23_000 // Stop early if approaching Vercel 30s limit
+const TIMEOUT_MS = 55_000
+const syncRunContext = new AsyncLocalStorage<{ startedAt: number; deadline: number }>()
 
 function elapsed() {
-  return Date.now() - SYNC_START
+  const context = syncRunContext.getStore()
+  return context ? Date.now() - context.startedAt : 0
 }
 
 function checkTimeout() {
-  if (elapsed() > TIMEOUT_MS) {
-    throw new Error('approaching Vercel timeout, stopping early')
+  const context = syncRunContext.getStore()
+  if (context && Date.now() >= context.deadline) {
+    throw new Error('Sync task reached its 55-second execution budget; remaining work must run in the next task.')
   }
 }
 
@@ -53,137 +58,186 @@ function validateCron(req: NextRequest): boolean {
 // API-SPORTS SYNC — Primary data source (high quality, 100 req/day free)
 // ═══════════════════════════════════════════════════════════════════════════════
 
+async function mapWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0
+  const workerCount = Math.min(Math.max(1, concurrency), items.length)
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++
+      await worker(items[index])
+    }
+  }))
+}
+
 async function syncFixturesFromApiSports(): Promise<{
   created: number
   updated: number
   processed: number
+  failed: number
+  truncated: boolean
+  providerSucceeded: boolean
 }> {
-  const result = { created: 0, updated: 0, processed: 0 }
+  const result = { created: 0, updated: 0, processed: 0, failed: 0, truncated: false, providerSucceeded: false }
 
-  try {
-    // 1. Live fixtures (1 API call — covers all leagues)
-    const liveFixtures = await fetchLiveFixtures()
-    console.log(`[SYNC/API-Sports] Got ${liveFixtures.length} live fixtures`)
-
-    for (const f of liveFixtures) {
-      checkTimeout()
-      await upsertApiSportsFixture(f, result)
-    }
-
-    // 2. Today's fixtures from top leagues (all configured leagues)
-    const fixtureLeagues = AS_LEAGUES.slice(0, 8) // PL, LIGA, SA, BL, L1, MLS, UCL, UEL
-    for (const league of fixtureLeagues) {
-      checkTimeout()
-      try {
-        const fixtures = await fetchFixtures(league.id)
-        for (const f of fixtures) {
-          checkTimeout()
-          await upsertApiSportsFixture(f, result)
-        }
-      } catch (err: any) {
-        if (err.message?.includes('timeout')) throw err
-        console.warn(`[SYNC/API-Sports] Failed fixtures for ${league.code}:`, err.message)
-      }
-    }
-  } catch (err: any) {
-    if (err.message?.includes('timeout')) throw err
-    console.warn('[SYNC/API-Sports] Fixtures failed:', err.message || err)
+  if (!process.env.API_SPORTS_KEY) {
+    throw new Error('API_SPORTS_KEY is not configured')
   }
+
+  // Exactly two bounded provider calls: current live fixtures and today's fixtures.
+  // The previous implementation fetched the entire current season for eight leagues.
+  const [liveResult, todayResult] = await Promise.allSettled([
+    fetchLiveFixtures(),
+    fetchTodayFixtures(),
+  ])
+  const successfulResponses = [liveResult, todayResult].filter(
+    (response): response is PromiseFulfilledResult<ASFixture[]> => response.status === 'fulfilled',
+  )
+  if (successfulResponses.length === 0) {
+    const reasons = [liveResult, todayResult]
+      .filter((response): response is PromiseRejectedResult => response.status === 'rejected')
+      .map(response => response.reason instanceof Error ? response.reason.message : String(response.reason))
+    throw new Error(`API-Sports fixture requests failed: ${reasons.join('; ')}`)
+  }
+
+  result.providerSucceeded = true
+  const uniqueFixtures = new Map<string, ASFixture>()
+  for (const response of successfulResponses) {
+    for (const fixture of response.value) {
+      if (fixture?.id) uniqueFixtures.set(String(fixture.id), fixture)
+    }
+  }
+
+  // Prioritise active games, then the nearest kickoff. Cap the daily workload.
+  const allFixtures = [...uniqueFixtures.values()].sort((a, b) => {
+    const aLive = ['1H', 'HT', '2H', 'ET', 'P', 'BT', 'LIVE'].includes(a.status?.short || '')
+    const bLive = ['1H', 'HT', '2H', 'ET', 'P', 'BT', 'LIVE'].includes(b.status?.short || '')
+    if (aLive !== bLive) return aLive ? -1 : 1
+    return new Date(a.date).getTime() - new Date(b.date).getTime()
+  })
+  const fixtures = allFixtures.slice(0, 120)
+  result.truncated = allFixtures.length > fixtures.length
+
+  await mapWithConcurrency(fixtures, 5, async fixture => {
+    checkTimeout()
+    try {
+      await upsertApiSportsFixture(fixture, result)
+    } catch (error) {
+      result.failed++
+      console.error(`[SYNC/API-Sports] Fixture ${fixture.id} failed:`, error)
+    }
+  })
 
   return result
 }
 
 async function upsertApiSportsFixture(
-  f: ASFixture,
-  result: { created: number; updated: number; processed: number }
-) {
-  result.processed++
-  const season = String(f.league?.season || new Date().getFullYear())
-  const leagueCode =
-    AS_LEAGUES.find(l => l.id === f.league?.id)?.code ||
-    f.league?.country?.substring(0, 4).toUpperCase() ||
-    'UNKNOWN'
-
-  // Upsert home team
-  const homeTeam = await db.team.upsert({
-    where: { source_sourceId: { source: 'api-sports', sourceId: String(f.teams.home.id) } },
-    update: {
-      name: f.teams.home.name,
-      logo: f.teams.home.logo,
-      league: f.league?.name || '',
-      leagueCode,
-      source: 'api-sports',
-      lastSyncedAt: new Date(),
-    },
-    create: {
-      externalId: String(f.teams.home.id),
-      name: f.teams.home.name,
-      code: f.teams.home.name.substring(0, 3).toUpperCase(),
-      logo: f.teams.home.logo,
-      league: f.league?.name || '',
-      leagueCode,
-      country: f.league?.country || '',
-      source: 'api-sports',
-      sourceId: String(f.teams.home.id),
-    },
-  })
-
-  // Upsert away team
-  const awayTeam = await db.team.upsert({
-    where: { source_sourceId: { source: 'api-sports', sourceId: String(f.teams.away.id) } },
-    update: {
-      name: f.teams.away.name,
-      logo: f.teams.away.logo,
-      league: f.league?.name || '',
-      leagueCode,
-      source: 'api-sports',
-      lastSyncedAt: new Date(),
-    },
-    create: {
-      externalId: String(f.teams.away.id),
-      name: f.teams.away.name,
-      code: f.teams.away.name.substring(0, 3).toUpperCase(),
-      logo: f.teams.away.logo,
-      league: f.league?.name || '',
-      leagueCode,
-      country: f.league?.country || '',
-      source: 'api-sports',
-      sourceId: String(f.teams.away.id),
-    },
-  })
-
-  // Upsert match
-  const matchData = {
-    externalId: String(f.id),
-    homeTeamId: homeTeam.id,
-    awayTeamId: awayTeam.id,
-    competition: f.league?.name || '',
-    competitionCode: leagueCode,
-    season,
-    round: f.league?.round || null,
-    date: new Date(f.date),
-    status: mapASStatus(f.status?.short || 'NS'),
-    minute: f.status?.elapsed ?? null,
-    venue: null as string | null,
-    homeScore: f.goals?.home ?? 0,
-    awayScore: f.goals?.away ?? 0,
-    halfTimeHome: f.score?.halftime?.home ?? null,
-    halfTimeAway: f.score?.halftime?.away ?? null,
-    source: 'api-sports',
-    sourceId: String(f.id),
-    lastSyncedAt: new Date(),
+  fixture: ASFixture,
+  result: { created: number; updated: number; processed: number; failed: number; truncated: boolean; providerSucceeded: boolean },
+): Promise<void> {
+  const homeSourceId = String(fixture.teams?.home?.id || '')
+  const awaySourceId = String(fixture.teams?.away?.id || '')
+  const fixtureSourceId = String(fixture.id || '')
+  if (!fixtureSourceId || !homeSourceId || !awaySourceId || !fixture.date || !Number.isFinite(new Date(fixture.date).getTime())) {
+    throw new Error('Provider returned a fixture with an invalid ID, team ID, or kickoff date')
   }
 
-  try {
-    await db.match.upsert({
-      where: { source_sourceId: { source: 'api-sports', sourceId: String(f.id) } },
+  const league = AS_LEAGUES.find(item => item.id === fixture.league?.id)
+  const leagueCode = league?.code || `AS-${fixture.league?.id ?? 'UNKNOWN'}`
+  const season = String(fixture.league?.season || new Date(fixture.date).getUTCFullYear())
+  const syncedAt = new Date()
+  const matchWhere = { source_sourceId: { source: 'api-sports', sourceId: fixtureSourceId } }
+
+  const wasExisting = await db.$transaction(async tx => {
+    const existing = await tx.match.findUnique({
+      where: matchWhere,
+      select: { id: true },
+    })
+
+    const [homeTeam, awayTeam] = await Promise.all([
+      tx.team.upsert({
+        where: { source_sourceId: { source: 'api-sports', sourceId: homeSourceId } },
+        update: {
+          name: fixture.teams.home.name,
+          logo: fixture.teams.home.logo,
+          league: fixture.league?.name || '',
+          leagueCode,
+          country: fixture.league?.country || '',
+          lastSyncedAt: syncedAt,
+        },
+        create: {
+          externalId: homeSourceId,
+          name: fixture.teams.home.name,
+          code: fixture.teams.home.name.substring(0, 3).toUpperCase(),
+          logo: fixture.teams.home.logo,
+          league: fixture.league?.name || '',
+          leagueCode,
+          country: fixture.league?.country || '',
+          source: 'api-sports',
+          sourceId: homeSourceId,
+          lastSyncedAt: syncedAt,
+        },
+      }),
+      tx.team.upsert({
+        where: { source_sourceId: { source: 'api-sports', sourceId: awaySourceId } },
+        update: {
+          name: fixture.teams.away.name,
+          logo: fixture.teams.away.logo,
+          league: fixture.league?.name || '',
+          leagueCode,
+          country: fixture.league?.country || '',
+          lastSyncedAt: syncedAt,
+        },
+        create: {
+          externalId: awaySourceId,
+          name: fixture.teams.away.name,
+          code: fixture.teams.away.name.substring(0, 3).toUpperCase(),
+          logo: fixture.teams.away.logo,
+          league: fixture.league?.name || '',
+          leagueCode,
+          country: fixture.league?.country || '',
+          source: 'api-sports',
+          sourceId: awaySourceId,
+          lastSyncedAt: syncedAt,
+        },
+      }),
+    ])
+
+    const matchData = {
+      externalId: fixtureSourceId,
+      homeTeamId: homeTeam.id,
+      awayTeamId: awayTeam.id,
+      competition: fixture.league?.name || league?.name || 'Unknown competition',
+      competitionCode: leagueCode,
+      season,
+      round: fixture.league?.round || null,
+      date: new Date(fixture.date),
+      status: mapASStatus(fixture.status?.short || 'NS'),
+      minute: fixture.status?.elapsed ?? null,
+      venue: null as string | null,
+      homeScore: fixture.goals?.home ?? 0,
+      awayScore: fixture.goals?.away ?? 0,
+      halfTimeHome: fixture.score?.halftime?.home ?? null,
+      halfTimeAway: fixture.score?.halftime?.away ?? null,
+      source: 'api-sports',
+      sourceId: fixtureSourceId,
+      lastSyncedAt: syncedAt,
+    }
+
+    await tx.match.upsert({
+      where: matchWhere,
       update: matchData,
       create: matchData,
     })
-    result.created++
-  } catch {
-    result.updated++
-  }
+    return Boolean(existing)
+  })
+
+  result.processed++
+  if (wasExisting) result.updated++
+  else result.created++
 }
 
 // ── API-Sports Standings Sync ──────────────────────────────────────────────
@@ -284,14 +338,15 @@ function getUnderstatSeason(): string {
 }
 const UNDERSTAT_SEASON = getUnderstatSeason()
 
-async function syncUnderstatAnalytics(): Promise<{
+async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
   resolved: number
   unresolved: number
   updated: number
 }> {
   const result = { resolved: 0, unresolved: 0, updated: 0 }
 
-  for (const leagueCode of UNDERSTAT_LEAGUES) {
+  const selectedLeagues = onlyLeague ? UNDERSTAT_LEAGUES.filter(code => code === onlyLeague) : UNDERSTAT_LEAGUES
+  for (const leagueCode of selectedLeagues) {
     checkTimeout()
     try {
       const understatTeams = await fetchUnderstatLeagueTeams(leagueCode, parseInt(UNDERSTAT_SEASON))
@@ -309,7 +364,7 @@ async function syncUnderstatAnalytics(): Promise<{
       // We compute per-game xG from match-level data via computeTeamXgFromMatches.
       // This makes one additional fetch per resolved team (rate-limited, so we
       // process only the first 3 resolved teams per league per sync cycle).
-      const teamsToProcess = resolved.slice(0, 3)
+      const teamsToProcess = resolved.slice(0, 2)
 
       for (const r of teamsToProcess) {
         checkTimeout()
@@ -628,7 +683,7 @@ async function syncFixturesFromESPN(): Promise<{
   const result = { created: 0, updated: 0, processed: 0 }
 
   const results = await Promise.allSettled(
-    ESPN_LEAGUES.map(league => fetchScoreboardForLeague(league))
+    ESPN_LEAGUES.slice(0, 8).map(league => fetchScoreboardForLeague(league))
   )
 
   for (const r of results) {
