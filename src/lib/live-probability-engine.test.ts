@@ -147,6 +147,24 @@ test('rejects extra-time minutes in the regulation-only baseline', () => {
   }), /regulation-time minutes/)
 })
 
+test('accepts first-half stoppage time using the elapsed match clock', () => {
+  const base = input()
+  const result = forecastLiveMatch({
+    ...base,
+    asOf: '2026-12-18T12:47:00.000Z',
+    observation: {
+      ...base.observation,
+      capturedAt: '2026-12-18T12:47:00.000Z',
+      period: 'first-half',
+      minute: 47,
+      homeGoals: 0,
+      awayGoals: 0,
+    },
+  })
+  assert.equal(result.observation.minute, 47)
+  assert.equal(result.observation.period, 'first-half')
+})
+
 test('rejects invalid halftime phase/minute combinations', () => {
   const base = input()
   assert.throws(() => forecastLiveMatch({
