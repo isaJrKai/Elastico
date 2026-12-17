@@ -94,8 +94,10 @@ test('builds one-vs-rest calibration bins with counts and observed frequencies',
 
   const homeBin = report.calibration.home[3]
   assert.equal(homeBin.count, 3)
-  assert.ok(Math.abs(homeBin.meanPredicted - 0.7) < 1e-12)
-  assert.ok(Math.abs(homeBin.observedFrequency - 1 / 3) < 1e-12)
+  assert.notEqual(homeBin.meanPredicted, null)
+  assert.notEqual(homeBin.observedFrequency, null)
+  assert.ok(Math.abs(homeBin.meanPredicted! - 0.7) < 1e-12)
+  assert.ok(Math.abs(homeBin.observedFrequency! - 1 / 3) < 1e-12)
 })
 
 test('rejects mixed model versions in one evaluation batch', () => {
