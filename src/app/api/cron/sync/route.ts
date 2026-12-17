@@ -49,7 +49,7 @@ function checkTimeout() {
 
 function validateCron(req: NextRequest): boolean {
   const expected = process.env.CRON_SECRET
-  if (!expected) return false
+  if (!expected || expected.length < 32) return false
 
   // Vercel Cron sends Authorization: Bearer <CRON_SECRET>. Keep the
   // internal/manual x-cron-secret header supported, but fail closed for all
