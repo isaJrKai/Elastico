@@ -268,7 +268,7 @@ export async function loadPreMatchForecastContext(
   const historicalRows = await prisma.match.findMany({
     where: {
       source,
-      resolvedCompetitionCode,
+      competitionCode: resolvedCompetitionCode,
       status: 'finished',
       date: { lt: forecastedAt },
       lastSyncedAt: { lte: forecastedAt },
@@ -293,7 +293,7 @@ export async function loadPreMatchForecastContext(
     .filter(row => row.date !== null)
     .map(row => ({
       fixtureId: row.id,
-      resolvedCompetitionCode,
+      competitionCode: resolvedCompetitionCode,
       kickoffAt: row.date!,
       availableAt: row.lastSyncedAt,
       homeTeamId: row.homeTeamId,
@@ -309,7 +309,7 @@ export async function loadPreMatchForecastContext(
     ? null
     : computeRollingElo(history, {
         fixtureId: target.id,
-        resolvedCompetitionCode,
+        competitionCode: resolvedCompetitionCode,
         forecastedAt,
         kickoffAt: target.date,
         homeTeamId: homeTeam.id,
