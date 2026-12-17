@@ -96,7 +96,13 @@ test('produces a normalized posterior-predictive 1X2 distribution', () => {
   ]
   assert.ok(probabilities.every(value => value >= 0 && value <= 1))
   assert.ok(Math.abs(probabilities.reduce((sum, value) => sum + value, 0) - 1) < 1e-12)
-  assert.ok(result.expectedGoals.homeMean > 0)
+  assert.ok(result.expectedGoals.homeMean > 0, JSON.stringify({
+    baseGoalRate: result.posterior.method,
+    homeAttack: result.posterior.homeAttackMean,
+    awayDefence: result.posterior.awayDefenceSusceptibilityMean,
+    homeAdvantage: result.posterior.homeAdvantageMean,
+    interval: result.expectedGoals.homeMean90Interval,
+  }))
   assert.ok(result.expectedGoals.awayMean > 0)
   assert.ok(result.probabilities.homeWin.monteCarloStandardError >= 0)
   assert.ok(result.mostLikelyScorelines.length > 0)
