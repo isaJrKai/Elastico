@@ -33,6 +33,7 @@ export interface PreMatchForecastContext {
     teamId: string
     name: string
     xgPerGame: ForecastFeature
+    xgaPerGame: ForecastFeature
     goalsConcededPerGame: ForecastFeature
     elo: ForecastFeature
   }
@@ -159,6 +160,7 @@ function latestSupportedAnalytics(
     return identityMatches
       && row.source === 'understat'
       && (row.truthClass === 'REAL' || row.truthClass === 'DERIVED')
+      && row.dataFreshness !== null
       && row.dataFreshness !== 'STALE'
       && row.xgPerGame !== null
       && row.xgaPerGame !== null
@@ -216,6 +218,7 @@ export async function loadPreMatchForecastContext(
       sourceId: target.sourceId,
       competition: target.competition,
       competitionCode: competitionCode ?? '',
+      season: target.season,
       kickoffAt: target.date.toISOString(),
     },
     history: {
@@ -241,12 +244,14 @@ export async function loadPreMatchForecastContext(
       home: {
         teamId: homeTeam.id, name: homeTeam.name,
         xgPerGame: missingFeature('Provider/competition identity is unresolved.'),
+        xgaPerGame: missingFeature('Provider/competition identity is unresolved.'),
         goalsConcededPerGame: missingFeature('Provider/competition identity is unresolved.'),
         elo: missingFeature('Provider/competition identity is unresolved.'),
       },
       away: {
         teamId: awayTeam.id, name: awayTeam.name,
         xgPerGame: missingFeature('Provider/competition identity is unresolved.'),
+        xgaPerGame: missingFeature('Provider/competition identity is unresolved.'),
         goalsConcededPerGame: missingFeature('Provider/competition identity is unresolved.'),
         elo: missingFeature('Provider/competition identity is unresolved.'),
       },
@@ -260,7 +265,7 @@ export async function loadPreMatchForecastContext(
       source,
       competitionCode,
       status: 'finished',
-      date: { lt: target.date },
+      date: { lt: forecastedAt },
       lastSyncedAt: { lte: forecastedAt },
     },
     select: {
@@ -337,7 +342,8 @@ export async function loadPreMatchForecastContext(
         ...(canonicalIds.length > 0 ? [{ canonicalTeamId: { in: canonicalIds } }] : []),
       ],
       source: 'understat',
-      season: target.season || undefined,
+      // Never silently fall back to an unrelated season if the fixture season is missing.
+      season: target.season || '__missing_season__',
       truthClass: { in: ['REAL', 'DERIVED'] },
       syncedAt: { lte: forecastedAt },
       leagueCode: competitionCode,
@@ -363,16 +369,25 @@ export async function loadPreMatchForecastContext(
     analyticRows, awayTeam.id, awaySourceIdentity?.canonicalTeamId ?? null,
   )
 
-  const makeXgFeature = (row: typeof homeAnalytics): ForecastFeature => {
-    if (!row || row.xgPerGame === null) {
-      return missingFeature('No non-stale, provenance-tagged Understat xG record was available by the forecast timestamp.')
+  const makeXgFeatures = (row: typeof homeAnalytics): {
+    xgPerGame: ForecastFeature
+    xgaPerGame: ForecastFeature
+  } => {
+    if (!row || row.xgPerGame === null || row.xgaPerGame === null) {
+      const reason = 'No non-stale, provenance-tagged Understat xG/xGA record for the fixture season was available by the forecast timestamp.'
+      return { xgPerGame: missingFeature(reason), xgaPerGame: missingFeature(reason) }
     }
-    return {
-      value: row.xgPerGame,
+    const feature = (value: number): ForecastFeature => ({
+      value,
       truthClass: row.truthClass as 'REAL' | 'DERIVED',
       source: row.source,
       observedAt: row.syncedAt.toISOString(),
+      // TeamAnalytic does not persist the number of matches used to form this mean.
       sampleSize: null,
+    })
+    return {
+      xgPerGame: feature(row.xgPerGame),
+      xgaPerGame: feature(row.xgaPerGame),
     }
   }
 
@@ -402,17 +417,19 @@ export async function loadPreMatchForecastContext(
     )
   }
 
+  const homeXgFeatures = makeXgFeatures(homeAnalytics)
+  const awayXgFeatures = makeXgFeatures(awayAnalytics)
   const home = {
     teamId: homeTeam.id,
     name: homeTeam.name,
-    xgPerGame: makeXgFeature(homeAnalytics),
+    ...homeXgFeatures,
     goalsConcededPerGame: makeGoalsFeature(homeGoalsConceded, 'home'),
     elo: makeEloFeature('home'),
   }
   const away = {
     teamId: awayTeam.id,
     name: awayTeam.name,
-    xgPerGame: makeXgFeature(awayAnalytics),
+    ...awayXgFeatures,
     goalsConcededPerGame: makeGoalsFeature(awayGoalsConceded, 'away'),
     elo: makeEloFeature('away'),
   }
