@@ -61,6 +61,7 @@ export async function fetchSoccerOdds(
   try {
     const res = await fetch(`${BASE}/sports/${sport}/odds/?${params}`, {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) {
       console.error(`[TheOdds] Error ${res.status} for ${sport}`)
