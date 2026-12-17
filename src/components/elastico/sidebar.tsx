@@ -1,25 +1,6 @@
-/*
- * ELASTICO Sidebar — Workflow-grouped navigation (Phase 3 refined)
- *
- * Navigation organized by football intelligence workflow:
- *   INTELLIGENCE — core match-day (dashboard, live, match detail)
- *   ANALYSIS     — deep-dive tools (tactical, players, compare, predictions, engine)
- *   LEAGUES      — competition context (standings, leaderboard)
- *   TOOLS        — utilities (AI chat, news, export, social)
- *   SYSTEM       — app management (settings, notifications, subscription, achievements, admin, monitor)
- *
- * Design rules:
- *   - Active: 3px left bar in sidebar-primary
- *   - Collapsed: icon-only with tooltips, 60px wide (15 × 4px grid)
- *   - Expanded: 256px wide (64 × 4px grid)
- *   - Mobile: 280px slide-over with backdrop
- *   - Max 7 items per section
- *   - All sizes from ELASTICO design system tokens
- */
-
 'use client'
 
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useState } from 'react'
 import {
   LayoutDashboard,
   Swords,
@@ -33,12 +14,12 @@ import {
   Users,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   LogOut,
   Zap,
   Command,
   GitCompareArrows,
   Download,
-  MessageCircle,
   Brain,
   Activity,
   Trophy,
@@ -47,6 +28,8 @@ import {
   TrendingUp,
   Award,
   UsersRound,
+  Compass,
+  Ellipsis,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -58,113 +41,62 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { useElasticoStore, type View } from '@/store/use-elastico-store'
 import { useIsMobile } from '@/hooks/use-mobile'
+import {
+  NAVIGATION_GROUPS,
+  NAV_ITEM_META,
+  PRIMARY_NAV_VIEWS,
+  type NavigationGroupId,
+} from '@/lib/navigation'
 import { cn } from '@/lib/utils'
-
-// ── Types ──────────────────────────────────────────────────────────────────
-
-interface NavItem {
-  icon: React.ElementType
-  label: string
-  view: View
-  badge?: 'live' | 'soon'
-  adminOnly?: boolean
-}
-
-interface NavGroup {
-  id: string
-  label: string
-  items: NavItem[]
-}
-
-// ── Sidebar Layout Tokens ──────────────────────────────────────────────────
-// Aligned to 4px grid. Expanded = 64 units. Collapsed = 15 units.
 
 const SIDEBAR = {
   expandedW: 'w-[256px]',
   collapsedW: 'w-[60px]',
   mobileW: 'w-[280px]',
-  headerH: 'h-14',          // 56px = 14 × 4px
-  iconSize: 'size-[18px]',   // nav icon size
-  collapsedIcon: 'size-5',   // slightly larger when icon-only
-  logoBox: 'size-8',          // 32px logo container
-  avatarSize: 'size-8',       // 32px user avatar
+  headerH: 'h-14',
+  iconSize: 'size-[18px]',
+  collapsedIcon: 'size-5',
+  logoBox: 'size-8',
+  avatarSize: 'size-8',
 } as const
 
-// ── Navigation Groups (workflow-based) ─────────────────────────────────────
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    id: 'intelligence',
-    label: 'Intelligence',
-    items: [
-      { icon: LayoutDashboard, label: 'Dashboard',     view: 'dashboard' },
-      { icon: Swords,         label: 'Live Matches',   view: 'matches', badge: 'live' },
-      { icon: Crosshair,      label: 'Match Analysis', view: 'match-detail' },
-    ],
-  },
-  {
-    id: 'analysis',
-    label: 'Analysis',
-    items: [
-      { icon: Target,           label: 'Tactical',     view: 'tactical' },
-      { icon: Users,            label: 'Players',      view: 'players' },
-      { icon: GitCompareArrows, label: 'Compare',      view: 'compare' },
-      { icon: TrendingUp,       label: 'Predictions',  view: 'predictions' },
-      { icon: Brain,            label: 'Pred. Engine', view: 'prediction-engine' },
-    ],
-  },
-  {
-    id: 'leagues',
-    label: 'Leagues',
-    items: [
-      { icon: Trophy,    label: 'Standings',   view: 'tournament' },
-      { icon: BarChart3, label: 'Leaderboard', view: 'leaderboard' },
-    ],
-  },
-  {
-    id: 'tools',
-    label: 'Tools',
-    items: [
-      { icon: MessageSquare, label: 'AI Chat',   view: 'ai-chat' },
-      { icon: Newspaper,     label: 'News',       view: 'news' },
-      { icon: UsersRound,    label: 'Social',     view: 'social' },
-      { icon: Download,      label: 'Export',     view: 'export' },
-    ],
-  },
-]
-
-const SYSTEM_ITEMS: NavItem[] = [
-  { icon: Settings,  label: 'Settings',       view: 'settings' },
-  { icon: Bell,      label: 'Notifications',  view: 'notifications' },
-  { icon: Award,     label: 'Achievements',    view: 'achievements' },
-  { icon: CreditCard,label: 'Subscription',    view: 'subscription' },
-  { icon: Shield,    label: 'Admin Panel',     view: 'admin',        adminOnly: true },
-  { icon: Activity,  label: 'System Monitor', view: 'system-monitor', adminOnly: true },
-]
-
-// ── Section Label ─────────────────────────────────────────────────────────
-// Uses TYPE.micro (10px) from design system
-
-function SectionLabel({ children, collapsed }: { children: string; collapsed: boolean }) {
-  if (collapsed) return null
-  return (
-    <div className="px-3 pt-5 pb-1.5">
-      <span className="text-[10px] font-semibold tracking-widest uppercase text-muted-foreground/50">
-        {children}
-      </span>
-    </div>
-  )
+const VIEW_ICONS: Partial<Record<View, React.ElementType>> = {
+  dashboard: LayoutDashboard,
+  matches: Swords,
+  'match-detail': Crosshair,
+  predictions: TrendingUp,
+  tactical: Target,
+  players: Users,
+  compare: GitCompareArrows,
+  'prediction-engine': Brain,
+  tournament: Trophy,
+  leaderboard: BarChart3,
+  'ai-chat': MessageSquare,
+  news: Newspaper,
+  social: UsersRound,
+  notifications: Bell,
+  achievements: Award,
+  export: Download,
+  admin: Shield,
+  'system-monitor': Activity,
+  settings: Settings,
+  subscription: CreditCard,
+  profile: Users,
 }
 
-// ── Plan Badge ────────────────────────────────────────────────────────────
+const GROUP_ICONS: Record<NavigationGroupId, React.ElementType> = {
+  'match-centre': Swords,
+  analysis: Brain,
+  competitions: Trophy,
+  discover: Compass,
+  more: Ellipsis,
+}
 
 const planStyles: Record<string, string> = {
-  free:  'bg-muted text-muted-foreground border-border',
-  pro:   'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+  free: 'bg-muted text-muted-foreground border-border',
+  pro: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
   elite: 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
 }
-
-// ── Sidebar ───────────────────────────────────────────────────────────────
 
 export function Sidebar() {
   const user = useElasticoStore(s => s.user)
@@ -178,8 +110,23 @@ export function Sidebar() {
   const toggleCommandPalette = useElasticoStore(s => s.toggleCommandPalette)
   const isMobile = useIsMobile()
 
-  const liveCount = matches.filter(m => m.status === 'live').length
-  const unreadCount = notifications.filter(n => !n.isRead).length
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(['match-centre'])
+  const liveCount = matches.filter(match => match.status === 'live').length
+  const unreadCount = notifications.filter(notification => !notification.isRead).length
+
+  const isOpen = sidebarOpen
+  const collapsed = !isOpen
+
+  useEffect(() => {
+    const activeGroup = NAVIGATION_GROUPS.find(group =>
+      group.views.some(view => view === currentView),
+    )
+    if (!activeGroup) return
+
+    setExpandedGroups(previous =>
+      previous.includes(activeGroup.id) ? previous : [activeGroup.id],
+    )
+  }, [currentView, setExpandedGroups])
 
   const handleNav = useCallback((view: View) => {
     setView(view)
@@ -190,23 +137,26 @@ export function Sidebar() {
     if (isMobile) setSidebarOpen(false)
   }, [isMobile, setSidebarOpen])
 
-  useEffect(() => {
-    if (isMobile) setSidebarOpen(false)
-  }, [isMobile, setSidebarOpen])
+  const toggleGroup = useCallback((id: string) => {
+    setExpandedGroups(previous =>
+      previous.includes(id)
+        ? previous.filter(groupId => groupId !== id)
+        : [...previous, id],
+    )
+  }, [])
 
-  const isOpen = sidebarOpen
-  const collapsed = !isOpen
+  const renderNavItem = (view: View) => {
+    const meta = NAV_ITEM_META[view]
+    const Icon = VIEW_ICONS[view]
+    if (!meta || !Icon || (meta.adminOnly && user?.role !== 'admin')) return null
 
-  // ── Nav item renderer ──────────────────────────────────────────────────
-  const renderNavItem = (item: NavItem) => {
-    if (item.adminOnly && user?.role !== 'admin') return null
-    const active = currentView === item.view
-    const Icon = item.icon
-
-    const btn = (
+    const active = currentView === view
+    const item = (
       <button
-        key={item.view}
-        onClick={() => handleNav(item.view)}
+        key={view}
+        type="button"
+        onClick={() => handleNav(view)}
+        aria-current={active ? 'page' : undefined}
         className={cn(
           'group relative flex w-full items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors duration-150',
           'outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -216,7 +166,6 @@ export function Sidebar() {
           collapsed && !isMobile && 'justify-center px-0',
         )}
       >
-        {/* Active left indicator — 3px bar */}
         {active && (
           <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-sidebar-primary" />
         )}
@@ -227,25 +176,20 @@ export function Sidebar() {
         )} />
         {(!collapsed || isMobile) && (
           <>
-            <span className="truncate">{item.label}</span>
-            {item.badge === 'soon' && (
-              <Badge variant="secondary" className="ml-auto h-4.5 rounded-full px-1.5 text-[9px] font-semibold bg-muted text-muted-foreground border-border">
-                Soon
-              </Badge>
-            )}
-            {item.badge === 'live' && liveCount > 0 && (
+            <span className="truncate">{meta.label}</span>
+            {view === 'matches' && liveCount > 0 && (
               <span className="ml-auto flex items-center gap-1.5">
                 <span className="relative flex size-2">
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-400 opacity-75" />
                   <span className="relative inline-flex size-2 rounded-full bg-red-500" />
                 </span>
-                <Badge variant="secondary" className="h-4.5 min-w-5 rounded-full px-1.5 text-[10px] font-bold bg-red-500/15 text-red-400 border-red-500/30">
+                <Badge variant="secondary" className="h-4.5 min-w-5 rounded-full border-red-500/30 bg-red-500/15 px-1.5 text-[10px] font-bold text-red-400">
                   {liveCount}
                 </Badge>
               </span>
             )}
-            {item.view === 'notifications' && unreadCount > 0 && (
-              <Badge variant="secondary" className="ml-auto h-4.5 min-w-5 rounded-full px-1.5 text-[10px] font-bold bg-primary/15 text-primary border-primary/30">
+            {view === 'notifications' && unreadCount > 0 && (
+              <Badge variant="secondary" className="ml-auto h-4.5 min-w-5 rounded-full border-primary/30 bg-primary/15 px-1.5 text-[10px] font-bold text-primary">
                 {unreadCount > 99 ? '99+' : unreadCount}
               </Badge>
             )}
@@ -256,28 +200,68 @@ export function Sidebar() {
 
     if (collapsed && !isMobile) {
       return (
-        <Tooltip key={item.view}>
-          <TooltipTrigger asChild>{btn}</TooltipTrigger>
-          <TooltipContent side="right" sideOffset={8}><p>{item.label}</p></TooltipContent>
+        <Tooltip key={view}>
+          <TooltipTrigger asChild>{item}</TooltipTrigger>
+          <TooltipContent side="right" sideOffset={8}>
+            <p>{meta.label}</p>
+          </TooltipContent>
         </Tooltip>
       )
     }
-    return btn
+
+    return item
   }
 
-  // ── Group renderer ─────────────────────────────────────────────────────
-  const renderGroup = (group: NavGroup) => (
-    <div key={group.id}>
-      <SectionLabel collapsed={collapsed}>{group.label}</SectionLabel>
-      <ul className="flex flex-col gap-0.5 px-2" role="list">
-        {group.items.map(renderNavItem)}
-      </ul>
-    </div>
-  )
+  const renderGroup = (group: (typeof NAVIGATION_GROUPS)[number]) => {
+    const Icon = GROUP_ICONS[group.id]
+    const expanded = expandedGroups.includes(group.id)
+    const active = group.views.some(view => view === currentView)
+    const heading = (
+      <button
+        type="button"
+        onClick={() => toggleGroup(group.id)}
+        aria-expanded={expanded}
+        aria-label={group.label}
+        className={cn(
+          'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[12px] font-semibold transition-colors',
+          'outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          active ? 'text-sidebar-primary-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/40 hover:text-sidebar-foreground',
+          collapsed && !isMobile && 'justify-center px-0',
+          group.id === 'more' && 'mt-2',
+        )}
+      >
+        <Icon className={cn('size-[17px] shrink-0', active ? 'text-sidebar-primary' : 'text-muted-foreground')} />
+        {(!collapsed || isMobile) && (
+          <>
+            <span className="flex-1">{group.label}</span>
+            <ChevronDown className={cn('size-3.5 transition-transform', expanded ? 'rotate-0' : '-rotate-90')} />
+          </>
+        )}
+      </button>
+    )
+
+    return (
+      <div key={group.id} className="mb-1">
+        {group.id === 'more' && <div className="mx-3 mb-2 mt-3 h-px bg-white/[0.06]" />}
+        {collapsed && !isMobile ? (
+          <Tooltip>
+            <TooltipTrigger asChild>{heading}</TooltipTrigger>
+            <TooltipContent side="right" sideOffset={8}>
+              <p>{group.label}</p>
+            </TooltipContent>
+          </Tooltip>
+        ) : heading}
+        {expanded && (
+          <ul className={cn('flex flex-col gap-0.5 px-2', !collapsed && 'pl-3')} role="list">
+            {group.views.map(renderNavItem)}
+          </ul>
+        )}
+      </div>
+    )
+  }
 
   return (
     <>
-      {/* Mobile backdrop */}
       {isMobile && isOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
@@ -288,23 +272,18 @@ export function Sidebar() {
 
       <aside
         className={cn(
-          'fixed top-0 left-0 z-50 flex h-screen flex-col border-r border-border transition-all duration-300 ease-in-out',
-          'bg-sidebar',
-          'md:relative md:z-0',
-          // Mobile: slide in/out
+          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-border bg-sidebar transition-all duration-300 ease-in-out md:relative md:z-0',
           isMobile && (isOpen ? 'translate-x-0' : '-translate-x-full'),
           isMobile && SIDEBAR.mobileW,
-          // Desktop: collapsed or expanded
           !isMobile && (isOpen ? SIDEBAR.expandedW : SIDEBAR.collapsedW),
         )}
       >
-        {/* ── Logo ──────────────────────────────────────────────────── */}
-        <div className={cn('flex items-center gap-2.5 px-4 border-b border-border', SIDEBAR.headerH)}>
+        <div className={cn('flex items-center gap-2.5 border-b border-border px-4', SIDEBAR.headerH)}>
           <div className={cn('flex items-center justify-center rounded-lg bg-primary/10', SIDEBAR.logoBox)}>
             <Zap className="size-4 text-primary" />
           </div>
           {(!collapsed || isMobile) && (
-            <span className="text-base font-bold tracking-tight text-sidebar-primary-foreground whitespace-nowrap">
+            <span className="whitespace-nowrap text-base font-bold tracking-tight text-sidebar-primary-foreground">
               ELASTICO
             </span>
           )}
@@ -324,19 +303,31 @@ export function Sidebar() {
           )}
         </div>
 
-        {/* ── Scrollable nav area ────────────────────────────────────── */}
-        <div className="flex-1 overflow-y-auto py-1">
-          {NAV_GROUPS.map(renderGroup)}
+        <div className="flex-1 overflow-y-auto py-2">
+          <div className="px-2">
+            {PRIMARY_NAV_VIEWS.filter(view => view === 'dashboard').map(renderNavItem)}
+          </div>
 
-          {/* System separator */}
-          <div className="mx-3 my-2 h-px bg-white/[0.06]" />
-          <SectionLabel collapsed={collapsed}>System</SectionLabel>
-          <ul className="flex flex-col gap-0.5 px-2" role="list">
-            {SYSTEM_ITEMS.map(renderNavItem)}
-          </ul>
+          {(!collapsed || isMobile) && (
+            <div className="px-3 pb-1 pt-4">
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/45">
+                Workspaces
+              </span>
+            </div>
+          )}
+
+          <div className="px-2">
+            {NAVIGATION_GROUPS.filter(group => group.id !== 'more').map(renderGroup)}
+          </div>
+
+          <div className="mx-3 my-3 h-px bg-white/[0.06]" />
+
+          <div className="px-2">
+            {PRIMARY_NAV_VIEWS.filter(view => view === 'ai-chat').map(renderNavItem)}
+            {NAVIGATION_GROUPS.filter(group => group.id === 'more').map(renderGroup)}
+          </div>
         </div>
 
-        {/* ── Command palette shortcut ───────────────────────────────── */}
         <div className="border-t border-border px-2 py-2">
           <Button
             variant="ghost"
@@ -351,8 +342,8 @@ export function Sidebar() {
             <Command className="size-4" />
             {(!collapsed || isMobile) && (
               <>
-                <span>Search</span>
-                <kbd className="ml-auto rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                <span>Find anything</span>
+                <kbd className="ml-auto rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                   ⌘K
                 </kbd>
               </>
@@ -360,7 +351,6 @@ export function Sidebar() {
           </Button>
         </div>
 
-        {/* ── User profile ───────────────────────────────────────────── */}
         {user && (
           <div className={cn(
             'flex items-center gap-2.5 border-t border-border px-3 py-3',
@@ -368,7 +358,7 @@ export function Sidebar() {
           )}>
             <Avatar className={cn('shrink-0', SIDEBAR.avatarSize)}>
               <AvatarImage src={user.avatarUrl || undefined} alt={user.displayName || user.name || ''} />
-              <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
+              <AvatarFallback className="bg-primary/15 text-xs font-semibold text-primary">
                 {getInitials(user.displayName || user.name || user.email)}
               </AvatarFallback>
             </Avatar>
@@ -381,7 +371,7 @@ export function Sidebar() {
                   <Badge
                     variant="outline"
                     className={cn(
-                      'w-fit h-4 rounded px-1.5 text-[9px] font-semibold leading-none',
+                      'h-4 w-fit rounded px-1.5 text-[9px] font-semibold leading-none',
                       planStyles[user.plan?.toLowerCase()] || planStyles.free,
                     )}
                   >
@@ -393,7 +383,7 @@ export function Sidebar() {
                   size="icon"
                   className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
                   onClick={logout}
-                  aria-label="Logout"
+                  aria-label="Log out"
                 >
                   <LogOut className="size-3.5" />
                 </Button>
@@ -405,8 +395,6 @@ export function Sidebar() {
     </>
   )
 }
-
-// ── Helpers ────────────────────────────────────────────────────────────────
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/)

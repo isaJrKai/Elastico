@@ -118,12 +118,24 @@ export interface ASHeadToHead {
 
 // ── API Calls ──────────────────────────────────────────────────────────────────
 
-async function apiGet(endpoint: string, params?: Record<string, string>): Promise<any> {
+async function apiGet(
+  endpoint: string,
+  params?: Record<string, string>,
+  options: { revalidateSeconds?: number } = {},
+): Promise<any> {
   const url = new URL(`${BASE}${endpoint}`)
   if (params) {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   }
-  const res = await fetch(url.toString(), { headers: headers(), next: { revalidate: 120 }, signal: AbortSignal.timeout(10_000) })
+  const revalidateSeconds = options.revalidateSeconds ?? 120
+  const requestOptions: RequestInit & { next?: { revalidate: number } } = {
+    headers: headers(),
+    signal: AbortSignal.timeout(10_000),
+    ...(revalidateSeconds === 0
+      ? { cache: 'no-store' as RequestCache }
+      : { next: { revalidate: revalidateSeconds } }),
+  }
+  const res = await fetch(url.toString(), requestOptions)
   if (!res.ok) throw new Error(`API-Sports ${res.status}: ${endpoint}`)
   return res.json()
 }
@@ -137,7 +149,8 @@ export async function fetchFixtures(leagueId: number, season?: number): Promise<
 
 /** Get live fixtures across all configured leagues */
 export async function fetchLiveFixtures(): Promise<ASFixture[]> {
-  const data = await apiGet('/fixtures', { live: 'all' })
+  // Live state must not inherit the 120-second cache used for historical/look-up data.
+  const data = await apiGet('/fixtures', { live: 'all' }, { revalidateSeconds: 0 })
   return data.response || []
 }
 
