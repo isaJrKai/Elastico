@@ -221,8 +221,8 @@ function validateInput(input: LiveProbabilityInput): {
   if (!Number.isInteger(minute) || minute < 0 || minute > 90) {
     throw new Error('This baseline supports regulation-time minutes from 0 through 90 only')
   }
-  if (input.observation.period === 'first-half' && minute > 45) {
-    throw new Error('First-half observation minute cannot exceed 45')
+  if (input.observation.period === 'first-half' && minute > 60) {
+    throw new Error('First-half stoppage-time observation exceeds the supported minute range')
   }
   if (input.observation.period === 'half-time' && minute !== 45) {
     throw new Error('Half-time observation must be captured at minute 45')
