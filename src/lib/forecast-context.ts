@@ -295,10 +295,10 @@ export async function loadPreMatchForecastContext(
   const homeGoalsConceded = deriveRecentGoalsConceded(history, homeTeam.id)
   const awayGoalsConceded = deriveRecentGoalsConceded(history, awayTeam.id)
 
-  const homeElo = historyTooLarge
+  const rollingElo = historyTooLarge
     ? null
     : computeRollingElo(history, {
-        fixtureId: target.sourceId || target.id,
+        fixtureId: target.id,
         competitionCode,
         forecastedAt,
         kickoffAt: target.date,
@@ -337,6 +337,7 @@ export async function loadPreMatchForecastContext(
         ...(canonicalIds.length > 0 ? [{ canonicalTeamId: { in: canonicalIds } }] : []),
       ],
       source: 'understat',
+      season: target.season || undefined,
       truthClass: { in: ['REAL', 'DERIVED'] },
       syncedAt: { lte: forecastedAt },
       leagueCode: competitionCode,
@@ -362,7 +363,7 @@ export async function loadPreMatchForecastContext(
     analyticRows, awayTeam.id, awaySourceIdentity?.canonicalTeamId ?? null,
   )
 
-  const makeXgFeature = (row: typeof homeAnalytics, side: 'home' | 'away'): ForecastFeature => {
+  const makeXgFeature = (row: typeof homeAnalytics): ForecastFeature => {
     if (!row || row.xgPerGame === null) {
       return missingFeature('No non-stale, provenance-tagged Understat xG record was available by the forecast timestamp.')
     }
@@ -372,7 +373,6 @@ export async function loadPreMatchForecastContext(
       source: row.source,
       observedAt: row.syncedAt.toISOString(),
       sampleSize: null,
-      reason: side === 'home' ? undefined : undefined,
     }
   }
 
@@ -389,30 +389,30 @@ export async function loadPreMatchForecastContext(
   const makeEloFeature = (
     team: 'home' | 'away',
   ): ForecastFeature => {
-    if (!homeElo || homeElo[team].matchesUsed === 0) {
+    if (!rollingElo || rollingElo[team].matchesUsed === 0) {
       return missingFeature(historyTooLarge
         ? 'Historical result volume exceeded the safe reconstruction limit.'
         : 'No eligible completed results were available to reconstruct this team rating.')
     }
     return derivedFeature(
-      homeElo[team].rating,
+      rollingElo[team].rating,
       'chronological-elo-v1',
       new Date(Math.max(...history.map(row => row.availableAt instanceof Date ? row.availableAt.getTime() : Date.parse(row.availableAt)))),
-      homeElo[team].matchesUsed,
+      rollingElo[team].matchesUsed,
     )
   }
 
   const home = {
     teamId: homeTeam.id,
     name: homeTeam.name,
-    xgPerGame: makeXgFeature(homeAnalytics, 'home'),
+    xgPerGame: makeXgFeature(homeAnalytics),
     goalsConcededPerGame: makeGoalsFeature(homeGoalsConceded, 'home'),
     elo: makeEloFeature('home'),
   }
   const away = {
     teamId: awayTeam.id,
     name: awayTeam.name,
-    xgPerGame: makeXgFeature(awayAnalytics, 'away'),
+    xgPerGame: makeXgFeature(awayAnalytics),
     goalsConcededPerGame: makeGoalsFeature(awayGoalsConceded, 'away'),
     elo: makeEloFeature('away'),
   }
@@ -481,9 +481,9 @@ export async function loadPreMatchForecastContext(
     history: {
       ...emptyBase.history,
       matchesExamined: historicalRows.length,
-      matchesUsedForElo: homeElo?.trainingMatchCount ?? 0,
-      excludedAfterForecast: homeElo?.excludedAfterForecastCount ?? 0,
-      excludedUnavailableAtForecast: homeElo?.excludedUnavailableAtForecastCount ?? 0,
+      matchesUsedForElo: rollingElo?.trainingMatchCount ?? 0,
+      excludedAfterForecast: rollingElo?.excludedAfterForecastCount ?? 0,
+      excludedUnavailableAtForecast: rollingElo?.excludedUnavailableAtForecastCount ?? 0,
     },
     missing,
   }
