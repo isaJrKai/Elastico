@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { fetchAllLiveScores, mapStatus } from '@/lib/football-data'
+import { fetchAllLiveScores, fetchLeagueScores, mapStatus } from '@/lib/football-data'
 import {
   fetchTodaysMatches, normalizeFDMatch,
 } from '@/lib/football-data-org'
@@ -19,11 +19,66 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url)
     const status = searchParams.get('status') || undefined
-    const limit = Math.min(parseInt(searchParams.get('limit') || '50', 10), 200)
+    const requestedLimit = Number.parseInt(searchParams.get('limit') || '50', 10)
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 200) : 50
     const search = searchParams.get('search') || undefined
     const league = searchParams.get('league') || undefined
 
-    // ── Try database first ────────────────────────────────────────────────
+    // For the ordinary match feed, prefer current provider data over any
+    // existing database snapshot. A single old row must never make a stale
+    // database response look live. Search requests still use the database
+    // first because they may intentionally target historical matches.
+    if (!search) {
+      try {
+        const providerMatches = league
+          ? await fetchLeagueScores(league)
+          : await fetchAllLiveScores()
+        let current = providerMatches
+        if (status) current = current.filter(match => mapStatus(match.status) === status)
+        current = current.slice(0, limit)
+
+        if (current.length > 0) {
+          const matches = current.map(match => ({
+            id: match.id,
+            competition: match.competition,
+            homeTeam: {
+              id: match.homeTeam.id,
+              name: match.homeTeam.name,
+              code: match.homeTeam.abbreviation,
+              logo: match.homeTeam.logo,
+              primaryColor: match.homeTeam.color,
+            },
+            awayTeam: {
+              id: match.awayTeam.id,
+              name: match.awayTeam.name,
+              code: match.awayTeam.abbreviation,
+              logo: match.awayTeam.logo,
+              primaryColor: match.awayTeam.color,
+            },
+            homeScore: match.homeScore,
+            awayScore: match.awayScore,
+            status: mapStatus(match.status),
+            date: match.date,
+            venue: match.venue,
+            minute: match.minute,
+            events: [],
+            source: 'espn',
+            freshness: 'provider-current',
+          }))
+          return NextResponse.json({
+            matches,
+            source: 'espn-live',
+            freshness: 'provider-current',
+            total: current.length,
+            fetchedAt: new Date().toISOString(),
+          })
+        }
+      } catch (error) {
+        console.warn('[Matches] Current ESPN feed failed; falling back to persisted data:', error)
+      }
+    }
+
+    // ── Database fallback / historical search ─────────────────────────────
     const where: any = { source: { not: 'unknown' } }
     if (status) where.status = status
     if (league) where.competitionCode = league
