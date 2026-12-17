@@ -1,6 +1,6 @@
 # ELASTICO Intelligence Foundation — Research and Engineering Direction
 
-**Status:** Research foundation / architecture proposal  
+**Status:** Research foundation / executable candidate models (CI-validated; not production-promoted)  
 **Repository baseline:** `main` at the December 17, 2026 review  
 **Scope:** Football forecasting, live match inference, market analysis, crash-game probability/fairness research, and quantum-computing claims  
 **Rule:** No new model is promoted to production until it beats a chronological baseline on held-out data and is acceptably calibrated.
@@ -349,7 +349,7 @@ Every model release must pass all of the following:
 
 ## 13. Executable foundation added on the research branch — December 17, 2026
 
-The following code exists on `research/intelligence-foundation-2026` and is under CI review. It is deliberately isolated from the production prediction experience.
+The following code exists on `research/intelligence-foundation-2026`. The latest branch head `f5717e0416dafbbf060b50b5e64626fbd1942ddc` passed CI run #675 (unit tests, lint, type-check and production build). It is deliberately isolated from the production prediction experience.
 
 | Component | What it does | What it does not claim |
 |---|---|---|
