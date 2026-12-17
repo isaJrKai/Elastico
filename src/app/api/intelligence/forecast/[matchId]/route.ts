@@ -32,19 +32,25 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const { matchId } = await context.params
     const evidence = await loadPreMatchForecastContext(db, matchId, new Date())
 
-    if (evidence.status !== 'ready') {
-      return NextResponse.json({
-        status: 'unavailable',
-        model: 'independent-poisson-xg-v1',
-        evidence,
-        forecast: null,
-      }, {
-        status: 409,
-        headers: { 'Cache-Control': 'private, no-store' },
-      })
+    let forecast
+    try {
+      forecast = forecastWithIndependentPoissonXg(evidence)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Required xG/xGA evidence is unavailable'
+      if (reason.startsWith('Required xG/xGA evidence unavailable:')) {
+        return NextResponse.json({
+          status: 'unavailable',
+          model: 'independent-poisson-xg-v1',
+          reason,
+          evidence,
+          forecast: null,
+        }, {
+          status: 409,
+          headers: { 'Cache-Control': 'private, no-store' },
+        })
+      }
+      throw error
     }
-
-    const forecast = forecastWithIndependentPoissonXg(evidence)
     return NextResponse.json({
       status: 'candidate-baseline',
       evidence,
