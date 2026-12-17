@@ -5,8 +5,44 @@
   "framework": "nextjs",
   "crons": [
     {
-      "path": "/api/cron/sync",
+      "path": "/api/cron/sync/fixtures",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/sync/standings",
+      "schedule": "15 0 * * *"
+    },
+    {
+      "path": "/api/cron/sync/teams",
+      "schedule": "30 0 * * *"
+    },
+    {
+      "path": "/api/cron/sync/players",
+      "schedule": "45 0 * * *"
+    },
+    {
+      "path": "/api/cron/sync/odds",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/sync/understat-pl",
+      "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/sync/understat-liga",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/sync/understat-sa",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/cron/sync/understat-bl",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/sync/understat-l1",
+      "schedule": "0 6 * * *"
     }
   ]
 }
