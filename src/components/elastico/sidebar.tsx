@@ -126,7 +126,7 @@ export function Sidebar() {
     setExpandedGroups(previous =>
       previous.includes(activeGroup.id) ? previous : [activeGroup.id],
     )
-  }, [currentView])
+  }, [currentView, setExpandedGroups])
 
   const handleNav = useCallback((view: View) => {
     setView(view)
@@ -305,7 +305,7 @@ export function Sidebar() {
 
         <div className="flex-1 overflow-y-auto py-2">
           <div className="px-2">
-            {renderNavItem('dashboard')}
+            {PRIMARY_NAV_VIEWS.filter(view => view === 'dashboard').map(renderNavItem)}
           </div>
 
           {(!collapsed || isMobile) && (
@@ -323,7 +323,7 @@ export function Sidebar() {
           <div className="mx-3 my-3 h-px bg-white/[0.06]" />
 
           <div className="px-2">
-            {renderNavItem('ai-chat')}
+            {PRIMARY_NAV_VIEWS.filter(view => view === 'ai-chat').map(renderNavItem)}
             {NAVIGATION_GROUPS.filter(group => group.id === 'more').map(renderGroup)}
           </div>
         </div>
