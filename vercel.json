@@ -8,52 +8,62 @@
     "elastico-fixtures": {
       "schedule": "0 */2 * * *",
       "path": "/api/cron/sync/fixtures",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-standings": {
       "schedule": "0 0 * * *",
       "path": "/api/cron/sync/standings",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-teams": {
       "schedule": "0 1 * * *",
       "path": "/api/cron/sync/teams",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-players": {
       "schedule": "0 2 * * *",
       "path": "/api/cron/sync/players",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-odds": {
       "schedule": "0 3 * * *",
       "path": "/api/cron/sync/odds",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-understat-pl": {
       "schedule": "0 4 * * 1",
       "path": "/api/cron/sync/understat-pl",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-understat-liga": {
       "schedule": "0 4 * * 2",
       "path": "/api/cron/sync/understat-liga",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-understat-sa": {
       "schedule": "0 4 * * 3",
       "path": "/api/cron/sync/understat-sa",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-understat-bl": {
       "schedule": "0 4 * * 4",
       "path": "/api/cron/sync/understat-bl",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     },
     "elastico-understat-l1": {
       "schedule": "0 4 * * 5",
       "path": "/api/cron/sync/understat-l1",
-      "requestMethod": "POST"
+      "requestMethod": "POST",
+      "timezone": "Africa/Kampala"
     }
   }
 }
