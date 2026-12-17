@@ -164,7 +164,7 @@ export function mapStatus(espnStatus: string): string {
 
 async function espnFetch(url: string, revalidate = 120): Promise<any> {
   try {
-    const res = await fetch(url, { next: { revalidate } })
+    const res = await fetch(url, { next: { revalidate }, signal: AbortSignal.timeout(8_000) })
     if (!res.ok) return null
     return res.json()
   } catch (err) {
