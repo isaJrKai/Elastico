@@ -243,88 +243,69 @@ async function upsertApiSportsFixture(
 async function syncStandingsFromApiSports(): Promise<{
   created: number
   updated: number
+  failed: number
 }> {
-  const result = { created: 0, updated: 0 }
-  // Use current season: if month >= July, use current year; else previous year
+  const result = { created: 0, updated: 0, failed: 0 }
   const now = new Date()
-  const season = String(now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1)
-  const topLeagues = AS_LEAGUES // sync all configured leagues
+  const seasonNumber = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
+  const season = String(seasonNumber)
 
-  for (const league of topLeagues) {
+  // Fetch competitions in parallel with a bounded concurrency to keep this
+  // task under the function budget while respecting the provider's daily quota.
+  await mapWithConcurrency(AS_LEAGUES, 4, async league => {
     checkTimeout()
     try {
-      const nowS = new Date()
-      const season = String(nowS.getMonth() >= 6 ? nowS.getFullYear() : nowS.getFullYear() - 1)
-      const seasonNum = nowS.getMonth() >= 6 ? nowS.getFullYear() : nowS.getFullYear() - 1
-      const standingsGroups = await fetchASStandings(league.id, seasonNum)
-      for (const group of standingsGroups) {
+      const groups = await fetchASStandings(league.id, seasonNumber)
+      for (const group of groups) {
         for (const entry of group) {
           checkTimeout()
+          const where = {
+            competitionCode_season_teamName: {
+              competitionCode: league.code,
+              season,
+              teamName: entry.team.name,
+            },
+          }
           try {
+            const existing = await db.standingEntry.findUnique({ where, select: { id: true } })
+            const data = {
+              teamLogo: entry.team.logo,
+              competition: league.name,
+              rank: entry.rank,
+              played: entry.all.played,
+              wins: entry.all.win,
+              draws: entry.all.draw,
+              losses: entry.all.lose,
+              goalsFor: entry.all.goals.for,
+              goalsAgainst: entry.all.goals.against,
+              goalDiff: entry.goalsDiff,
+              points: entry.points,
+              form: entry.form || null,
+              homeRecord: `${entry.home.win}-${entry.home.draw}-${entry.home.lose}`,
+              source: 'api-sports',
+              lastSyncedAt: new Date(),
+            }
             await db.standingEntry.upsert({
-              where: {
-                competitionCode_season_teamName: {
-                  competitionCode: league.code,
-                  season,
-                  teamName: entry.team.name,
-                },
-              },
-              update: {
-                teamLogo: entry.team.logo,
-                competition: league.name,
-                rank: entry.rank,
-                played: entry.all.played,
-                wins: entry.all.win,
-                draws: entry.all.draw,
-                losses: entry.all.lose,
-                goalsFor: entry.all.goals.for,
-                goalsAgainst: entry.all.goals.against,
-                goalDiff: entry.goalsDiff,
-                points: entry.points,
-                form: entry.form || null,
-                homeRecord: `${entry.home.win}-${entry.home.draw}-${entry.home.lose}`,
-                source: 'api-sports',
-                lastSyncedAt: new Date(),
-              },
-              create: {
-                teamName: entry.team.name,
-                teamLogo: entry.team.logo,
-                competition: league.name,
-                competitionCode: league.code,
-                season,
-                rank: entry.rank,
-                played: entry.all.played,
-                wins: entry.all.win,
-                draws: entry.all.draw,
-                losses: entry.all.lose,
-                goalsFor: entry.all.goals.for,
-                goalsAgainst: entry.all.goals.against,
-                goalDiff: entry.goalsDiff,
-                points: entry.points,
-                form: entry.form || null,
-                homeRecord: `${entry.home.win}-${entry.home.draw}-${entry.home.lose}`,
-                source: 'api-sports',
-              },
+              where,
+              update: data,
+              create: { ...data, teamName: entry.team.name, competitionCode: league.code, season },
             })
-            result.created++
-          } catch {
-            result.updated++
+            if (existing) result.updated++
+            else result.created++
+          } catch (error) {
+            result.failed++
+            console.error(`[SYNC/API-Sports] Standing write failed for ${league.code}/${entry.team.name}:`, error)
           }
         }
       }
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) throw err
-      console.warn(`[SYNC/API-Sports] Standings failed for ${league.code}:`, err.message)
+    } catch (error) {
+      result.failed++
+      console.warn(`[SYNC/API-Sports] Standings fetch failed for ${league.code}:`, error)
     }
-  }
+  })
 
   return result
 }
-
-// ═════════════════════════════════════════════════════════════════════════
-// UNDERSTAT ANALYTICAL ENRICHMENT (Phase 1: team xG/xGA only)
-// Runs AFTER API-Sports sync so that canonical teams exist in DB.
-// ═════════════════════════════════════════════════════════════════════════
 
 const UNDERSTAT_LEAGUES = ['PL', 'LIGA', 'SA', 'BL', 'L1'] as const
 // Understat uses calendar year for the season (e.g. 2024 = 24/25, 2025 = 25/26)
@@ -467,158 +448,141 @@ async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
 async function syncTeamsFromApiSports(): Promise<{
   created: number
   updated: number
+  failed: number
 }> {
-  const result = { created: 0, updated: 0 }
+  const result = { created: 0, updated: 0, failed: 0 }
   const now = new Date()
   const season = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
-  const topLeagues = AS_LEAGUES.slice(0, 8) // PL, LIGA, SA, BL, L1, MLS, UCL, UEL
+  const topLeagues = AS_LEAGUES.slice(0, 8)
 
-  for (const league of topLeagues) {
+  await mapWithConcurrency(topLeagues, 4, async league => {
     checkTimeout()
     try {
-      // Free plan covers 2022-2024
       const teams = await fetchLeagueTeams(league.id, season)
-      for (const t of teams) {
+      for (const team of teams) {
         checkTimeout()
+        const sourceId = String(team.id)
+        const where = { source_sourceId: { source: 'api-sports', sourceId } }
         try {
+          const existing = await db.team.findUnique({ where, select: { id: true } })
+          const data = {
+            name: team.name,
+            code: team.code || team.name.substring(0, 3).toUpperCase(),
+            logo: team.logo,
+            country: team.country,
+            founded: team.founded,
+            venueName: team.venue?.name,
+            venueCapacity: team.venue?.capacity,
+            league: league.name,
+            leagueCode: league.code,
+            source: 'api-sports',
+            lastSyncedAt: new Date(),
+          }
           await db.team.upsert({
-            where: { source_sourceId: { source: 'api-sports', sourceId: String(t.id) } },
+            where,
+            update: data,
+            create: { ...data, externalId: sourceId, sourceId },
+          })
+          if (existing) result.updated++
+          else result.created++
+        } catch (error) {
+          result.failed++
+          console.error(`[SYNC/API-Sports] Team write failed for ${league.code}/${team.name}:`, error)
+        }
+      }
+    } catch (error) {
+      result.failed++
+      console.warn(`[SYNC/API-Sports] Team fetch failed for ${league.code}:`, error)
+    }
+  })
+
+  return result
+}
+
+async function syncPlayersFromApiSports(): Promise<{
+  created: number
+  updated: number
+  failed: number
+}> {
+  const result = { created: 0, updated: 0, failed: 0 }
+  const now = new Date()
+  const seasonNumber = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
+  const season = String(seasonNumber)
+  const topLeagues = AS_LEAGUES.slice(0, 6)
+
+  await mapWithConcurrency(topLeagues, 3, async league => {
+    checkTimeout()
+    try {
+      const scorers = await fetchTopScorers(league.id, seasonNumber)
+      for (const scorer of scorers) {
+        checkTimeout()
+        const player = scorer.player
+        const stat = scorer.statistics?.[0]
+        if (!stat?.team?.id || !player?.id) continue
+
+        try {
+          const teamSourceId = String(stat.team.id)
+          const team = await db.team.upsert({
+            where: { source_sourceId: { source: 'api-sports', sourceId: teamSourceId } },
             update: {
-              name: t.name,
-              code: t.code || t.name.substring(0, 3).toUpperCase(),
-              logo: t.logo,
-              country: t.country,
-              founded: t.founded,
-              venueName: t.venue?.name,
-              venueCapacity: t.venue?.capacity,
+              name: stat.team.name,
+              logo: stat.team.logo,
               league: league.name,
               leagueCode: league.code,
               source: 'api-sports',
               lastSyncedAt: new Date(),
             },
             create: {
-              externalId: String(t.id),
-              name: t.name,
-              code: t.code || t.name.substring(0, 3).toUpperCase(),
-              logo: t.logo,
-              country: t.country,
-              founded: t.founded,
-              venueName: t.venue?.name,
-              venueCapacity: t.venue?.capacity,
-              league: league.name,
-              leagueCode: league.code,
-              source: 'api-sports',
-              sourceId: String(t.id),
-            },
-          })
-          result.created++
-        } catch {
-          result.updated++
-        }
-      }
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) throw err
-      console.warn(`[SYNC/API-Sports] Teams failed for ${league.code}:`, err.message)
-    }
-  }
-
-  return result
-}
-
-// ── API-Sports Player Stats Sync (top scorers + squad info) ───────────────
-
-async function syncPlayersFromApiSports(): Promise<{
-  created: number
-  updated: number
-}> {
-  const result = { created: 0, updated: 0 }
-  const now = new Date()
-  const season = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
-  const topLeagues = AS_LEAGUES.slice(0, 6)
-
-  for (const league of topLeagues) {
-    checkTimeout()
-    try {
-      // Free plan covers 2022-2024
-      const scorers = await fetchTopScorers(league.id, season)
-      for (const s of scorers) {
-        checkTimeout()
-        const p = s.player
-        const stat = s.statistics?.[0]
-        if (!stat) continue
-
-        // Find or create the team
-        const teamSourceId = String(stat.team.id)
-        let team = await db.team.findUnique({
-          where: { source_sourceId: { source: 'api-sports', sourceId: teamSourceId } },
-        })
-        if (!team) {
-          team = await db.team.create({
-            data: {
               externalId: teamSourceId,
+              sourceId: teamSourceId,
               name: stat.team.name,
               code: stat.team.name.substring(0, 3).toUpperCase(),
               logo: stat.team.logo,
               league: league.name,
               leagueCode: league.code,
               source: 'api-sports',
-              sourceId: teamSourceId,
             },
           })
-        }
 
-        try {
+          const sourceId = String(player.id)
+          const where = { source_sourceId: { source: 'api-sports', sourceId } }
+          const existing = await db.player.findUnique({ where, select: { id: true } })
+          const data = {
+            name: player.name,
+            firstName: player.firstname,
+            lastName: player.lastname,
+            age: player.age,
+            nationality: player.nationality,
+            photo: player.photo,
+            teamId: team.id,
+            appearances: stat.games?.appearences || 0,
+            minutesPlayed: stat.games?.minutes || 0,
+            goals: stat.goals?.total || 0,
+            assists: stat.goals?.assists || 0,
+            yellowCards: stat.cards?.yellow || 0,
+            redCards: stat.cards?.red || 0,
+            rating: null,
+            season,
+            source: 'api-sports',
+            lastSyncedAt: new Date(),
+          }
           await db.player.upsert({
-            where: { source_sourceId: { source: 'api-sports', sourceId: String(p.id) } },
-            update: {
-              name: p.name,
-              firstName: p.firstname,
-              lastName: p.lastname,
-              age: p.age,
-              nationality: p.nationality,
-              photo: p.photo,
-              teamId: team.id,
-              appearances: stat.games?.appearences || 0,
-              minutesPlayed: stat.games?.minutes || 0,
-              goals: stat.goals?.total || 0,
-              assists: stat.goals?.assists || 0,
-              yellowCards: stat.cards?.yellow || 0,
-              redCards: stat.cards?.red || 0,
-              rating: null, // API-Sports top scorers doesn't include rating
-              season: String(league.id), // store league id for reference
-              source: 'api-sports',
-              lastSyncedAt: new Date(),
-            },
-            create: {
-              externalId: String(p.id),
-              name: p.name,
-              firstName: p.firstname,
-              lastName: p.lastname,
-              age: p.age,
-              nationality: p.nationality,
-              photo: p.photo,
-              teamId: team.id,
-              appearances: stat.games?.appearences || 0,
-              minutesPlayed: stat.games?.minutes || 0,
-              goals: stat.goals?.total || 0,
-              assists: stat.goals?.assists || 0,
-              yellowCards: stat.cards?.yellow || 0,
-              redCards: stat.cards?.red || 0,
-              season: String(league.id),
-              source: 'api-sports',
-              sourceId: String(p.id),
-            },
+            where,
+            update: data,
+            create: { ...data, externalId: sourceId, sourceId },
           })
-          result.created++
-        } catch {
-          result.updated++
+          if (existing) result.updated++
+          else result.created++
+        } catch (error) {
+          result.failed++
+          console.error(`[SYNC/API-Sports] Player write failed for ${league.code}/${player.name}:`, error)
         }
       }
-    } catch (err: any) {
-      if (err.message?.includes('timeout')) throw err
-      console.warn(`[SYNC/API-Sports] Players failed for ${league.code}:`, err.message)
+    } catch (error) {
+      result.failed++
+      console.warn(`[SYNC/API-Sports] Player fetch failed for ${league.code}:`, error)
     }
-  }
+  })
 
   return result
 }
@@ -631,7 +595,7 @@ async function fetchScoreboardForLeague(league: { espnId: string; name: string; 
   const SITE_V2 = 'https://site.api.espn.com/apis/v2/sports/soccer'
   const url = `${SITE_V2}/${league.espnId}/scoreboard`
   try {
-    const res = await fetch(url, { cache: 'no-store' })
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
     if (!res.ok) return []
     const data = await res.json()
     const events: any[] = []
@@ -939,7 +903,8 @@ export async function runSyncTask(req: NextRequest, requestedTask = 'fixtures') 
           const result = await syncStandingsFromApiSports()
           summary.source = 'api-sports'
           summary.syncs.standings = { source: summary.source, ...result }
-          await logSync(summary.source, 'standings', 'success', result.created + result.updated, result.created, result.updated)
+          await logSync(summary.source, 'standings', result.failed ? 'partial' : 'success', result.created + result.updated + result.failed, result.created, result.updated, result.failed ? `${result.failed} rows failed` : undefined)
+          if (result.failed) summary.success = false
         } else {
           const result = await syncStandingsFromESPN()
           summary.source = 'espn'
@@ -955,7 +920,8 @@ export async function runSyncTask(req: NextRequest, requestedTask = 'fixtures') 
           summary.source = 'api-sports'
           summary.syncs.teams = { source: summary.source, ...result }
           summary.syncs.canonical = { source: 'canonical', canonicalTeams: canonical.canonicalTeamsCreated, identities: canonical.identitiesCreated }
-          await logSync(summary.source, 'teams', 'success', result.created + result.updated, result.created, result.updated)
+          await logSync(summary.source, 'teams', result.failed ? 'partial' : 'success', result.created + result.updated + result.failed, result.created, result.updated, result.failed ? `${result.failed} rows failed` : undefined)
+          if (result.failed) summary.success = false
         }
       } else if (task === 'players') {
         if (!process.env.API_SPORTS_KEY) {
@@ -964,7 +930,8 @@ export async function runSyncTask(req: NextRequest, requestedTask = 'fixtures') 
           const result = await syncPlayersFromApiSports()
           summary.source = 'api-sports'
           summary.syncs.players = { source: summary.source, ...result }
-          await logSync(summary.source, 'players', 'success', result.created + result.updated, result.created, result.updated)
+          await logSync(summary.source, 'players', result.failed ? 'partial' : 'success', result.created + result.updated + result.failed, result.created, result.updated, result.failed ? `${result.failed} rows failed` : undefined)
+          if (result.failed) summary.success = false
         }
       } else if (task === 'understat') {
         const league = understat?.[1]?.toUpperCase()
