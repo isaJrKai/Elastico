@@ -65,7 +65,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const priorContext = await loadPreMatchForecastContext(db, matchId, preKickoffAsOf)
     const strength = priorContext.bayesianStrength
 
-    if (!strength || strength.status !== 'candidate'
+    if (!strength || strength.status !== 'candidate' || !strength.diagnostics.converged
       || strength.expectedGoals.home === null
       || strength.expectedGoals.away === null
       || strength.expectedGoals.homeParameterVariance === null
@@ -129,6 +129,17 @@ export async function GET(request: NextRequest, context: RouteContext) {
       return NextResponse.json({
         status: 'unavailable',
         reason: 'The live provider response did not contain a complete elapsed-minute and score observation.',
+      }, {
+        status: 409,
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
+    }
+
+    if (minute > 90) {
+      return NextResponse.json({
+        status: 'unsupported-stoppage-time',
+        reason: 'The initial baseline does not model second-half stoppage time beyond minute 90 or extra time.',
+        providerMinute: minute,
       }, {
         status: 409,
         headers: { 'Cache-Control': 'private, no-store' },
