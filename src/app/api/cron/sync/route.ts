@@ -341,8 +341,7 @@ async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
       // Upsert resolved teams' analytics
       // NOTE: The new Understat API does NOT return xG/xGA at team level.
       // We compute per-game xG from match-level data via computeTeamXgFromMatches.
-      // This makes one additional fetch per resolved team (rate-limited, so we
-      // process only the first 3 resolved teams per league per sync cycle).
+      // Understat is rate-limited, so process only two teams per league per cycle.
       const teamsToProcess = resolved.slice(0, 2)
 
       for (const r of teamsToProcess) {
@@ -420,8 +419,8 @@ async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
         }
       }
 
-      if (resolved.length > 3) {
-        console.log(`[SYNC/Understat] ${leagueCode}: ${resolved.length - 3} teams deferred to next sync cycle (rate limit)`)
+      if (resolved.length > 2) {
+        console.log(`[SYNC/Understat] ${leagueCode}: ${resolved.length - 2} teams deferred to next sync cycle (rate limit)`)
       }
 
       // Log unresolved teams
