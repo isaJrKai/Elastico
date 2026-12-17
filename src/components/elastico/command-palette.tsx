@@ -53,6 +53,7 @@ const viewItems = COMMAND_NAV_VIEWS.flatMap(view => {
     icon,
     category: meta.category,
     shortcut: meta.shortcut || '',
+    adminOnly: meta.adminOnly === true,
   }]
 })
 
@@ -63,6 +64,7 @@ export default function CommandPalette() {
   const setCommandPaletteOpen = useElasticoStore(s => s.setCommandPaletteOpen)
   const setView = useElasticoStore(s => s.setView)
   const matches = useElasticoStore(s => s.matches)
+  const user = useElasticoStore(s => s.user)
   const selectMatch = useElasticoStore(s => s.selectMatch)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -108,10 +110,15 @@ export default function CommandPalette() {
         }))
     : []
 
-  // Filter nav items by query, or show all when no query
-  const navResults = query.length > 0
-    ? viewItems.filter(v => v.label.toLowerCase().includes(query.toLowerCase()))
-    : viewItems
+  // Keep role-restricted destinations out of search for non-admin users.
+  const availableNavItems = viewItems.filter(item => !item.adminOnly || user?.role === 'admin')
+  const normalizedQuery = query.trim().toLowerCase()
+  const navResults = normalizedQuery.length > 0
+    ? availableNavItems.filter(item =>
+        item.label.toLowerCase().includes(normalizedQuery) ||
+        item.category.toLowerCase().includes(normalizedQuery),
+      )
+    : availableNavItems
 
   const results = [
     ...navResults.map(v => ({ id: `nav-${v.view}`, label: v.label, icon: v.icon, category: v.category, view: v.view, meta: v.shortcut })),
