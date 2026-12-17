@@ -72,7 +72,7 @@ test('rejects a market snapshot that was not available at forecast time', () => 
 test('rejects a forecast timestamp after kickoff for pre-match evaluation', () => {
   assert.throws(
     () => evaluateForecasts([record({ forecastedAt: '2026-08-01T15:01:00.000Z' })]),
-    /Pre-match forecast timestamp cannot be after kickoff/,
+    /Pre-match forecast timestamp must be strictly before kickoff/,
   )
 })
 
@@ -96,4 +96,27 @@ test('builds one-vs-rest calibration bins with counts and observed frequencies',
   assert.equal(homeBin.count, 3)
   assert.ok(Math.abs(homeBin.meanPredicted - 0.7) < 1e-12)
   assert.ok(Math.abs(homeBin.observedFrequency - 1 / 3) < 1e-12)
+})
+
+test('rejects mixed model versions in one evaluation batch', () => {
+  assert.throws(
+    () => evaluateForecasts([
+      record(),
+      record({
+        fixtureId: 'fixture-2',
+        model: { version: 'test-model-v2', probabilities: { home: 0.4, draw: 0.3, away: 0.3 } },
+      }),
+    ]),
+    /exactly one model version/,
+  )
+})
+
+test('rejects duplicate fixture forecasts in a pre-match evaluation batch', () => {
+  assert.throws(
+    () => evaluateForecasts([
+      record(),
+      record({ forecastedAt: '2026-08-01T10:30:00.000Z' }),
+    ]),
+    /only one pre-match forecast per fixture/,
+  )
 })
