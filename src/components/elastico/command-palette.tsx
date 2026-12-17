@@ -12,37 +12,50 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-// ── Command palette items — mirrors sidebar workflow groups ─────────────
+// ── Canonical navigation index — mirrors the workspace sidebar ──────────
 
-const viewItems: { view: View; label: string; icon: React.ElementType; category: string; shortcut: string }[] = [
-  // Intelligence (core match-day)
-  { view: 'dashboard',         label: 'Dashboard',         icon: LayoutDashboard,   category: 'Intelligence', shortcut: '⌘D' },
-  { view: 'matches',           label: 'Live Matches',      icon: Swords,            category: 'Intelligence', shortcut: '⌘M' },
-  { view: 'match-detail',      label: 'Match Analysis',    icon: Crosshair,         category: 'Intelligence', shortcut: '' },
-  // Analysis (deep-dive tools)
-  { view: 'tactical',          label: 'Tactical',          icon: Target,            category: 'Analysis',     shortcut: '⌘T' },
-  { view: 'players',           label: 'Players',           icon: Users,             category: 'Analysis',     shortcut: '' },
-  { view: 'compare',           label: 'Compare',           icon: GitCompareArrows,  category: 'Analysis',     shortcut: '' },
-  { view: 'predictions',       label: 'Predictions',       icon: Target,            category: 'Analysis',     shortcut: '⌘P' },
-  { view: 'prediction-engine', label: 'Pred. Engine',      icon: Brain,             category: 'Analysis',     shortcut: '' },
-  // Leagues (competition context)
-  { view: 'tournament',        label: 'Standings',         icon: Trophy,            category: 'Leagues',      shortcut: '⌘S' },
-  { view: 'leaderboard',       label: 'Leaderboard',       icon: BarChart3,         category: 'Leagues',      shortcut: '⌘L' },
-  // Tools (utilities)
-  { view: 'ai-chat',           label: 'AI Chat',           icon: MessageSquare,     category: 'Tools',        shortcut: '⌘C' },
-  { view: 'news',              label: 'News',              icon: Newspaper,         category: 'Tools',        shortcut: '⌘N' },
-  { view: 'export',            label: 'Export',            icon: Download,          category: 'Tools',        shortcut: '⌘E' },
-  { view: 'social',            label: 'Social',            icon: UsersRound,        category: 'Tools',        shortcut: '' },
-  // System (app management)
-  { view: 'settings',          label: 'Settings',          icon: Settings,          category: 'System',       shortcut: '⌘,' },
-  { view: 'notifications',     label: 'Notifications',     icon: Bell,              category: 'System',       shortcut: '⌘B' },
-  { view: 'subscription',      label: 'Subscription',      icon: CreditCard,        category: 'System',       shortcut: '' },
-  { view: 'profile',           label: 'Profile',           icon: Users,             category: 'System',       shortcut: '' },
-  { view: 'achievements',      label: 'Achievements',      icon: Award,             category: 'System',       shortcut: '' },
-  // Admin (role-restricted)
-  { view: 'admin',             label: 'Admin Panel',       icon: Shield,            category: 'Admin',        shortcut: '' },
-  { view: 'system-monitor',    label: 'System Monitor',    icon: Activity,          category: 'Admin',        shortcut: '' },
-]
+import {
+  NAV_ITEM_META,
+  COMMAND_NAV_VIEWS,
+} from '@/lib/navigation'
+
+const VIEW_ICONS: Partial<Record<View, React.ElementType>> = {
+  dashboard: LayoutDashboard,
+  matches: Swords,
+  'match-detail': Crosshair,
+  predictions: Target,
+  tactical: Target,
+  players: Users,
+  compare: GitCompareArrows,
+  'prediction-engine': Brain,
+  tournament: Trophy,
+  leaderboard: BarChart3,
+  'ai-chat': MessageSquare,
+  news: Newspaper,
+  social: UsersRound,
+  settings: Settings,
+  notifications: Bell,
+  subscription: CreditCard,
+  profile: Users,
+  achievements: Award,
+  export: Download,
+  admin: Shield,
+  'system-monitor': Activity,
+}
+
+const viewItems = COMMAND_NAV_VIEWS.flatMap(view => {
+  const meta = NAV_ITEM_META[view]
+  const icon = VIEW_ICONS[view]
+  if (!meta || !icon) return []
+  return [{
+    view,
+    label: meta.label,
+    icon,
+    category: meta.category,
+    shortcut: meta.shortcut || '',
+    adminOnly: meta.adminOnly === true,
+  }]
+})
 
 // ── Component ────────────────────────────────────────────────────────────
 
@@ -51,6 +64,7 @@ export default function CommandPalette() {
   const setCommandPaletteOpen = useElasticoStore(s => s.setCommandPaletteOpen)
   const setView = useElasticoStore(s => s.setView)
   const matches = useElasticoStore(s => s.matches)
+  const user = useElasticoStore(s => s.user)
   const selectMatch = useElasticoStore(s => s.selectMatch)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -96,10 +110,15 @@ export default function CommandPalette() {
         }))
     : []
 
-  // Filter nav items by query, or show all when no query
-  const navResults = query.length > 0
-    ? viewItems.filter(v => v.label.toLowerCase().includes(query.toLowerCase()))
-    : viewItems
+  // Keep role-restricted destinations out of search for non-admin users.
+  const availableNavItems = viewItems.filter(item => !item.adminOnly || user?.role === 'admin')
+  const normalizedQuery = query.trim().toLowerCase()
+  const navResults = normalizedQuery.length > 0
+    ? availableNavItems.filter(item =>
+        item.label.toLowerCase().includes(normalizedQuery) ||
+        item.category.toLowerCase().includes(normalizedQuery),
+      )
+    : availableNavItems
 
   const results = [
     ...navResults.map(v => ({ id: `nav-${v.view}`, label: v.label, icon: v.icon, category: v.category, view: v.view, meta: v.shortcut })),
@@ -177,7 +196,7 @@ export default function CommandPalette() {
         <div className="flex items-center border-b border-border/50 px-4">
           <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
           <Input
-            placeholder="Search matches, navigate, or type a command..."
+            placeholder="Find a match, workspace, or capability..."
             value={query}
             onChange={e => { setQuery(e.target.value); setActiveIndex(0) }}
             onKeyDown={handleKeyDown}
