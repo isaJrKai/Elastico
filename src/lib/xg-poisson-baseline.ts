@@ -84,6 +84,7 @@ export function forecastWithIndependentPoissonXg(
   const homeXga = inputs.homeXgaPerGame as number
   const awayXg = inputs.awayXgPerGame as number
   const awayXga = inputs.awayXgaPerGame as number
+  const validatedInputs = { homeXgPerGame: homeXg, homeXgaPerGame: homeXga, awayXgPerGame: awayXg, awayXgaPerGame: awayXga }
 
   const homeLambda = Math.sqrt(homeXg * awayXga)
   const awayLambda = Math.sqrt(awayXg * homeXga)
@@ -152,7 +153,7 @@ export function forecastWithIndependentPoissonXg(
     fixtureId: context.match.id,
     kickoffAt: context.match.kickoffAt,
     inputs: {
-      ...inputs,
+      ...validatedInputs,
       homeLambda,
       awayLambda,
       method: 'geometric-mean-of-team-xg-and-opponent-xga',
