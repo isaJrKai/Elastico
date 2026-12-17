@@ -81,6 +81,11 @@ export async function GET(req: NextRequest) {
 
     // ── Database fallback / historical search ─────────────────────────────
     const where: any = { source: { not: 'unknown' } }
+    if (!search) {
+      // Standard feeds cover a recent-results window plus future kickoffs.
+      // Historical matches require an explicit search, never an unbounded cache.
+      where.date = { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+    }
     if (status) where.status = status
     if (league) where.competitionCode = league
     if (search) {
