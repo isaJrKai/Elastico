@@ -99,7 +99,121 @@ These are reference implementations and datasets, not dependencies to copy whole
 - **Hugging Face** — use model and dataset cards to assess football-news classification, entity extraction, multilingual name resolution and document retrieval. Do not use an LLM or a generic language model to invent match probabilities. Any model used must have a documented dataset, licence, evaluation method, and inference cost.
 - **Reddit, X/Twitter and analyst communities** — use only as hypothesis and source-discovery channels. Community beliefs, tipster records and screenshots are not ground truth. Verify every useful claim against match records, odds snapshots, published methodology or reproducible analysis.
 
-## 5. Target architecture
+## 5. Mathematical blueprint
+
+The following equations define candidate model families. They are not yet production parameters. Each family must be estimated from ELASTICO's verified data and tested through the evaluation constitution below.
+
+### A. Dynamic attack and defence state
+
+For team \(i\) at time \(t\), maintain latent attack strength \(a_{i,t}\) and defensive strength \(d_{i,t}\). A simple dynamic prior is:
+
+\[
+a_{i,t} = a_{i,t-1} + \epsilon^{(a)}_{i,t}, \qquad
+d_{i,t} = d_{i,t-1} + \epsilon^{(d)}_{i,t}
+\]
+
+with \(\epsilon^{(a)}_{i,t}\sim\mathcal{N}(0,\sigma^2_{a,i}\Delta t)\) and analogous defence noise. The innovation variance determines how quickly the model can adapt; it must be estimated or validated, not chosen to make the latest results look important.
+
+A candidate pre-match goal intensity is:
+
+\[
+\log \lambda_{H,t} = \mu + h_t + a_{H,t} - d_{A,t} + \beta^T x_t
+\]
+\[
+\log \lambda_{A,t} = \mu + a_{A,t} - d_{H,t} + \gamma^T x_t
+\]
+
+where \(h_t\) is home advantage and \(x_t\) contains only point-in-time covariates (rest, venue, competition, verified lineups, shot-quality aggregates, and so on). A hierarchical prior can partially pool teams and leagues, especially when a team has little current-season data.
+
+The score model is then estimated from a portfolio of count distributions: Poisson, bivariate Poisson / low-score adjusted variants, negative-binomial and zero-inflated alternatives. We select the distribution with the best held-out predictive scores and residual diagnostics—not the most elaborate formula.
+
+### B. Posterior predictive probabilities
+
+A Bayesian forecast integrates over uncertainty in the model parameters:
+
+\[
+p(y_{t+1}\mid D_t) =
+\int p(y_{t+1}\mid\theta,D_t)\,p(\theta\mid D_t)\,d\theta
+\]
+
+In practice, draw \(\theta^{(m)}\) from the posterior, draw a scoreline from the conditional goal model, and aggregate the sampled outcomes. This captures both match randomness and uncertainty about the underlying team strengths. The Monte Carlo standard error for an estimated event probability \(\hat p\) from \(N\) independent samples is approximately \(\sqrt{\hat p(1-\hat p)/N}\); this is simulation error only, not total forecast uncertainty.
+
+### C. Live event intensity
+
+For in-play forecasting, define a history \(\mathcal{F}_t\) containing events observed up to minute \(t\). A candidate home-goal intensity is:
+
+\[
+\lambda_H(t\mid\mathcal{F}_t)=
+\exp\!\left(
+\beta_0 + \beta_1 a_H - \beta_2 d_A
++ \beta_3 s_t + \beta_4 r_{H,t} + \beta_5 r_{A,t}
++ f(t) + \beta^T z_t
+\right)
+\]
+
+where \(s_t\) is the current score state, \(r_{H,t},r_{A,t}\) encode red-card state, \(f(t)\) captures time dependence, and \(z_t\) contains other verified live covariates. Conditional event counts over a small interval can be modelled as Poisson with rate \(\lambda_H(t)\Delta t\); allowing the intensity itself to evolve stochastically gives a Cox-process formulation. The away process is modelled separately, with dependence introduced only where data supports it.
+
+### D. Shot-level expected goals
+
+For shot \(j\), estimate:
+
+\[
+xG_j = P(\text{goal}_j=1\mid\text{shot context}_j)
+\]
+
+using features such as distance, angle, body part, play pattern, pressure, goalkeeper/defender locations when available, and match state. Team xG is \(\sum_j xG_j\). The model is calibrated on temporally held-out shots and compared with provider labels. A provider's xG remains provider data; an ELASTICO-trained model is separately labelled. Shots-on-target multiplied by a constant is not xG.
+
+### E. Probability scoring and calibration
+
+For outcome probabilities \(p_H,p_D,p_A\) and one-hot actual outcome \(o\), use:
+
+\[
+\text{LogLoss}=-\log p_{\text{actual}}, \qquad
+\text{Brier}=\sum_{k\in\{H,D,A\}}(p_k-o_k)^2
+\]
+
+For the ordered goal-difference outcomes away < draw < home, the ranked probability score compares cumulative probabilities:
+
+\[
+\text{RPS}=\frac{1}{2}\sum_{k=1}^{2}
+\left(F_p(k)-F_o(k)\right)^2
+\]
+
+Calibration is assessed one-vs-rest for each outcome: within a probability bin, compare mean forecast probability with the observed outcome frequency. Empty bins are unavailable, not zero.
+
+### F. Market probabilities and expected value
+
+For decimal odds \(o_H,o_D,o_A\), raw implied probabilities are \(q_i=1/o_i\). A simple proportional de-vig transform is:
+
+\[
+q_i^{\text{fair}}=\frac{q_i}{q_H+q_D+q_A}
+\]
+
+Other margin-removal methods may be tested, especially for markets with known favourite-longshot effects. Compare model probabilities with normalized market probabilities for forecast skill. At a quoted decimal price \(o\), the expected net return per unit stake under model probability \(p\) is:
+
+\[
+EV = p\,o - 1
+\]
+
+This is distinct from the probability difference \(p-q^{\text{fair}}\). Do not describe one as the other. Portfolio sizing must account for uncertainty and dependence between positions; until a validated joint-risk model exists, the product should avoid presenting independent Kelly fractions as an optimized portfolio.
+
+### G. Crash-game cash-out expectation
+
+For a game with crash multiplier \(M\) and a fixed cash-out threshold \(x\), if the published rules pay \(x\) on survival and zero otherwise, the expected net return per unit stake is:
+
+\[
+EV(x)=x\,P(M\ge x)-1
+\]
+
+The survival distribution \(P(M\ge x)\) must come from that exact game's disclosed result-generation formula and observed/verified records. A different operator or game can use a different formula and house edge. Historical streaks are not a substitute for the hidden seed and do not make the next round “due.”
+
+### H. Quantum Monte Carlo scope
+
+Quantum amplitude-estimation methods can, under suitable oracle and circuit assumptions, improve the query complexity of some expectation-estimation problems from classical Monte Carlo's \(O(\varepsilon^{-2})\) sampling dependence to a quantum \(O(\varepsilon^{-1})\)-type dependence. This is an algorithmic complexity result, not a claim that ELASTICO can currently get a better match prediction by calling a quantum model. Data encoding, oracle construction, hardware, noise and total end-to-end runtime must be included in any future comparison.
+
+---
+
+## 6. Target architecture
 
 ```
 PROVIDER + HISTORICAL DATA
@@ -150,7 +264,7 @@ PROVIDER + HISTORICAL DATA
 
 No fixed ensemble weights should be hand-picked. Use rolling-origin validation to learn or reject combinations. The model portfolio must be allowed to conclude that the market is better.
 
-## 6. Aviator / crash games: what we can legitimately model
+## 8. Aviator / crash games: what we can legitimately model
 
 Crash games need a separate subsystem, tentatively **Crash Probability & Fairness Lab**.
 
@@ -167,13 +281,13 @@ For a game that uses a properly implemented provably-fair cryptographic scheme, 
 
 The crash model must never feed the football model. A football match is a physical event with observable covariates and evolving state. A crash game's next result may be cryptographically precommitted and intentionally independent of prior outcomes.
 
-## 7. Quantum probability: use the mathematics honestly
+## 9. Quantum probability: use the mathematics honestly
 
 Quantum amplitude estimation is worth keeping as a research note because it can reduce the query complexity of certain Monte Carlo expectation-estimation problems. However, it is not an upgrade switch for ELASTICO's current TypeScript Monte Carlo code. It needs a suitable quantum circuit/oracle representation and hardware; loading classical sports data and model state into that representation is itself a major cost.
 
 The near-term ELASTICO priority is to improve the classical probabilistic model, validate it, and measure uncertainty. Quantum work is an isolated future benchmark: choose a well-defined expectation-estimation problem, estimate end-to-end circuit and data-loading costs, and compare with optimized classical Monte Carlo. No “quantum-enhanced prediction” claim before a reproducible advantage is demonstrated.
 
-## 8. Evaluation constitution
+## 10. Evaluation constitution
 
 Every model release must pass all of the following:
 
@@ -188,7 +302,7 @@ Every model release must pass all of the following:
 - **Market comparison:** report performance versus the market at the same forecast timestamp; use closing-line information only as a later diagnostic.
 - **No fabricated performance:** no accuracy, ROI, edge, “sharp money,” or confidence claim without a reproducible sample, evaluation dates, baseline and uncertainty.
 
-## 9. Implementation sequence
+## 11. Implementation sequence
 
 **Stage 0 — Research and audit (this document).** Freeze the methodology questions and establish the current code/data contract. Do not change production probabilities in this stage.
 
@@ -206,7 +320,7 @@ Every model release must pass all of the following:
 
 **Parallel research — Crash Probability & Fairness Lab.** Implement only as a separate verifier/diagnostic package after the target game's documented algorithm and data access are established.
 
-## 10. First engineering decisions
+## 12. First engineering decisions
 
 - Keep the existing Next.js, Prisma/PostgreSQL, provider and canonical-entity architecture. Do not create a second prediction database or duplicate engines.
 - Do not port GPL-2 source files from footBayes into the application. Reimplement validated methods from published mathematics or keep the GPL tool isolated as a research benchmark after licence review.
