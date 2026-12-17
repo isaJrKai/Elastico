@@ -3,6 +3,7 @@ import type { PreMatchForecastContext } from '@/lib/forecast-context'
 export interface XgPoissonForecast {
   model: 'independent-poisson-xg-v1'
   status: 'candidate-baseline'
+  evidenceStatus: 'ready' | 'partial'
   asOf: string
   fixtureId: string
   kickoffAt: string
@@ -62,29 +63,37 @@ function poissonPmf(lambda: number, maxGoals: number): number[] {
 export function forecastWithIndependentPoissonXg(
   context: PreMatchForecastContext,
 ): XgPoissonForecast {
-  if (context.status !== 'ready') {
+  const requiredFeatures = [
+    ['home.xgPerGame', context.home.xgPerGame],
+    ['home.xgaPerGame', context.home.xgaPerGame],
+    ['away.xgPerGame', context.away.xgPerGame],
+    ['away.xgaPerGame', context.away.xgaPerGame],
+  ] as const
+
+  const unavailableFeatures = requiredFeatures.filter(([, feature]) =>
+    feature.value === null
+    || !Number.isFinite(feature.value)
+    || feature.value < 0
+    || !['REAL', 'DERIVED'].includes(feature.truthClass),
+  )
+
+  if (unavailableFeatures.length > 0) {
     throw new Error(
-      `Forecast context is unavailable: ${context.missing.join('; ') || 'unknown data quality issue'}`,
+      `Required xG/xGA evidence unavailable: ${unavailableFeatures.map(([name]) => name).join(', ')}`,
     )
   }
 
-  const inputs = {
-    homeXgPerGame: context.home.xgPerGame.value,
-    homeXgaPerGame: context.home.xgaPerGame.value,
-    awayXgPerGame: context.away.xgPerGame.value,
-    awayXgaPerGame: context.away.xgaPerGame.value,
+  const validatedInputs = {
+    homeXgPerGame: context.home.xgPerGame.value as number,
+    homeXgaPerGame: context.home.xgaPerGame.value as number,
+    awayXgPerGame: context.away.xgPerGame.value as number,
+    awayXgaPerGame: context.away.xgaPerGame.value as number,
   }
 
-  const values = Object.values(inputs)
-  if (!values.every(value => value !== null && Number.isFinite(value) && value >= 0)) {
-    throw new Error('All four xG/xGA inputs must be finite, non-negative values')
-  }
-
-  const homeXg = inputs.homeXgPerGame as number
-  const homeXga = inputs.homeXgaPerGame as number
-  const awayXg = inputs.awayXgPerGame as number
-  const awayXga = inputs.awayXgaPerGame as number
-  const validatedInputs = { homeXgPerGame: homeXg, homeXgaPerGame: homeXga, awayXgPerGame: awayXg, awayXgaPerGame: awayXga }
+  const homeXg = validatedInputs.homeXgPerGame
+  const homeXga = validatedInputs.homeXgaPerGame
+  const awayXg = validatedInputs.awayXgPerGame
+  const awayXga = validatedInputs.awayXgaPerGame
 
   const homeLambda = Math.sqrt(homeXg * awayXga)
   const awayLambda = Math.sqrt(awayXg * homeXga)
@@ -149,6 +158,7 @@ export function forecastWithIndependentPoissonXg(
   return {
     model: 'independent-poisson-xg-v1',
     status: 'candidate-baseline',
+    evidenceStatus: context.status === 'ready' ? 'ready' : 'partial',
     asOf: context.asOf,
     fixtureId: context.match.id,
     kickoffAt: context.match.kickoffAt,
