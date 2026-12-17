@@ -1,5 +1,9 @@
 import type { PrismaClient } from '@prisma/client'
 import { computeRollingElo, type HistoricalEloMatch } from '@/lib/rolling-elo'
+import {
+  fitBayesianAttackDefence,
+  type BayesianAttackDefenceResult,
+} from '@/lib/bayesian-attack-defence'
 
 export interface ForecastFeature {
   value: number | null
@@ -47,6 +51,8 @@ export interface PreMatchForecastContext {
     elo: ForecastFeature
   }
   odds: ForecastOdds | null
+  bayesianStrength: BayesianAttackDefenceResult | null
+  bayesianStrengthReason: string | null
   history: {
     source: string
     competitionCode: string
@@ -163,7 +169,7 @@ function latestSupportedAnalytics(
       && row.source === 'understat'
       && (row.truthClass === 'REAL' || row.truthClass === 'DERIVED')
       && row.dataFreshness !== null
-      && row.dataFreshness !== 'STALE'
+      && ['FRESH', 'CURRENT', 'SEASON'].includes(row.dataFreshness)
       && row.xgPerGame !== null
       && row.xgaPerGame !== null
       && Number.isFinite(row.xgPerGame)
@@ -258,6 +264,8 @@ export async function loadPreMatchForecastContext(
         elo: missingFeature('Provider/competition identity is unresolved.'),
       },
       odds: null,
+      bayesianStrength: null,
+      bayesianStrengthReason: 'The fixture provider identity or competition could not be verified.',
       missing,
     }
   }
@@ -301,6 +309,26 @@ export async function loadPreMatchForecastContext(
       homeGoals: row.homeScore,
       awayGoals: row.awayScore,
     }))
+
+  let bayesianStrength: BayesianAttackDefenceResult | null = null
+  let bayesianStrengthReason: string | null = null
+  try {
+    bayesianStrength = fitBayesianAttackDefence(history, {
+      fixtureId: target.id,
+      competitionCode: resolvedCompetitionCode,
+      forecastedAt,
+      kickoffAt: target.date,
+      homeTeamId: homeTeam.id,
+      awayTeamId: awayTeam.id,
+    })
+    if (bayesianStrength.status === 'insufficient-data') {
+      bayesianStrengthReason = 'Insufficient completed historical matches for both teams and the selected competition.'
+    }
+  } catch (error) {
+    bayesianStrengthReason = error instanceof Error
+      ? error.message
+      : 'Bayesian attack/defence fit unavailable.'
+  }
 
   const homeGoalsConceded = deriveRecentGoalsConceded(history, homeTeam.id)
   const awayGoalsConceded = deriveRecentGoalsConceded(history, awayTeam.id)
@@ -414,10 +442,20 @@ export async function loadPreMatchForecastContext(
         ? 'Historical result volume exceeded the safe reconstruction limit.'
         : 'No eligible completed results were available to reconstruct this team rating.')
     }
+    const teamId = team === 'home' ? homeTeam.id : awayTeam.id
+    const latestTeamAvailability = history
+      .filter(row => row.homeTeamId === teamId || row.awayTeamId === teamId)
+      .reduce((latest, row) => {
+        const available = row.availableAt instanceof Date
+          ? row.availableAt.getTime()
+          : Date.parse(row.availableAt)
+        return Math.max(latest, available)
+      }, 0)
+
     return derivedFeature(
       rollingElo[team].rating,
       'chronological-elo-v1',
-      new Date(Math.max(...history.map(row => row.availableAt instanceof Date ? row.availableAt.getTime() : Date.parse(row.availableAt)))),
+      new Date(latestTeamAvailability),
       rollingElo[team].matchesUsed,
     )
   }
@@ -524,6 +562,8 @@ export async function loadPreMatchForecastContext(
     home,
     away,
     odds,
+    bayesianStrength,
+    bayesianStrengthReason,
     history: {
       ...emptyBase.history,
       matchesExamined: historicalRows.length,
