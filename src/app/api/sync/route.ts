@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/auth'
+import { rateLimit } from '@/lib/rate-limit'
 
-/**
- * GET /api/sync — Returns sync status (auth required)
- */
+export const dynamic = 'force-dynamic'
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request)
@@ -11,43 +11,47 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       status: 'ok',
-      message: 'Data syncs from API-Sports/ESPN on schedule. Use POST to trigger immediately.',
+      message: 'Sync tasks run independently. Use POST with ?task=fixtures|standings|teams|players|odds|understat-pl|understat-liga|understat-sa|understat-bl|understat-l1.',
+      scheduledTasks: ['fixtures', 'standings', 'teams', 'players', 'odds', 'understat-pl', 'understat-liga', 'understat-sa', 'understat-bl', 'understat-l1'],
     })
   } catch (error) {
-    console.error('[SYNC] Error:', error)
+    console.error('[SYNC] Status check failed:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
 
-/**
- * POST /api/sync — Triggers the actual cron sync pipeline.
- * Re-imports and runs the cron handler directly.
- */
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticateRequest(request)
     if (auth instanceof Response) return auth
+    if (auth.user.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
-    // Import and call the cron sync handler directly
-    const cronModule = await import('@/app/api/cron/sync/route')
-    const cronGet = cronModule.GET
+    const rate = rateLimit(`manual-sync:${auth.user.id}`, 2, 60_000)
+    if (!rate.allowed) {
+      return NextResponse.json({ error: 'Sync is temporarily rate limited', retryAfterMs: rate.retryAfterMs }, { status: 429 })
+    }
 
-    // Build a fake NextRequest with the cron secret header
-    const cronSecret = process.env.CRON_SECRET
-    if (!cronSecret) {
+    const task = request.nextUrl.searchParams.get('task') || 'fixtures'
+    const secret = process.env.CRON_SECRET
+    if (!secret || secret.length < 32) {
       return NextResponse.json({ error: 'Sync service is not configured' }, { status: 503 })
     }
-    const req = new NextRequest('http://internal/api/sync', {
-      headers: { 'x-cron-secret': cronSecret },
+
+    const internalUrl = new URL('http://internal/api/cron/sync')
+    internalUrl.searchParams.set('task', task)
+    const internalRequest = new NextRequest(internalUrl, {
+      headers: { 'x-cron-secret': secret },
     })
 
-    const result = await cronGet(req)
-    return result
+    const { runSyncTask } = await import('@/app/api/cron/sync/route')
+    return await runSyncTask(internalRequest, task)
   } catch (error) {
-    console.error('[SYNC/POST] Error:', error)
+    console.error('[SYNC/POST] Manual sync failed:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Sync failed' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }
