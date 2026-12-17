@@ -123,7 +123,7 @@ async function apiGet(endpoint: string, params?: Record<string, string>): Promis
   if (params) {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   }
-  const res = await fetch(url.toString(), { headers: headers(), next: { revalidate: 120 } })
+  const res = await fetch(url.toString(), { headers: headers(), next: { revalidate: 120 }, signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`API-Sports ${res.status}: ${endpoint}`)
   return res.json()
 }

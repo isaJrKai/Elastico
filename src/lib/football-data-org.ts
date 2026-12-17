@@ -106,7 +106,8 @@ export async function fetchCompetitions(): Promise<FDCompetition[]> {
   try {
     const res = await fetch(`${BASE}/competitions`, {
       headers: headers(),
-      next: { revalidate: 3600 }, // cache 1 hour
+      next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(8_000),
     })
     if (!res.ok) {
       console.error(`[football-data.org] Competitions error: ${res.status}`)
@@ -133,6 +134,7 @@ export async function fetchStandings(competitionCode: string): Promise<FDStandin
     const res = await fetch(`${BASE}/competitions/${fdCode}/standings`, {
       headers: headers(),
       next: { revalidate: 300 }, // cache 5 min
+      signal: AbortSignal.timeout(8_000),
     })
     if (!res.ok) {
       console.error(`[football-data.org] Standings error ${res.status} for ${competitionCode}`)
@@ -162,7 +164,8 @@ export async function fetchMatches(
 
     const res = await fetch(url, {
       headers: headers(),
-      next: { revalidate: 120 }, // cache 2 min
+      next: { revalidate: 120 },
+      signal: AbortSignal.timeout(8_000),
     })
     if (!res.ok) {
       console.error(`[football-data.org] Matches error ${res.status} for ${competitionCode}`)
@@ -221,6 +224,7 @@ export async function fetchTodaysMatches(): Promise<FDMatch[]> {
     const res = await fetch(`${BASE}/matches?dateFrom=${today}&dateTo=${today}`, {
       headers: headers(),
       next: { revalidate: 60 }, // cache 1 min for live freshness
+      signal: AbortSignal.timeout(8_000),
     })
     if (!res.ok) return []
     const data = await res.json()

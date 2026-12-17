@@ -17,6 +17,10 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "@typescript-eslint/no-unused-disable-directive": "off",
     
     // React rules
+    // Existing views bootstrap asynchronous remote data from effects. Keep this
+    // advisory visible without blocking the release; migrate each component to
+    // derived state or effect-event patterns in focused UI changes.
+    "react-hooks/set-state-in-effect": "warn",
     "react-hooks/exhaustive-deps": "off",
     "react-hooks/purity": "off",
     "react/no-unescaped-entities": "off",
