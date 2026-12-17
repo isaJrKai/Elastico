@@ -95,14 +95,13 @@ test('returns a market comparison only when timestamped market data is available
   )
 })
 
-test('refuses to run when point-in-time context is unavailable', () => {
-  assert.throws(
-    () => forecastWithIndependentPoissonXg(context({
-      status: 'unavailable',
-      missing: ['home.xG unavailable'],
-    })),
-    /Forecast context is unavailable/,
-  )
+test('runs when required xG evidence exists even if unrelated evidence is missing', () => {
+  const result = forecastWithIndependentPoissonXg(context({
+    status: 'unavailable',
+    missing: ['home.elo unavailable'],
+  }))
+  assert.equal(result.status, 'candidate-baseline')
+  assert.equal(result.evidenceStatus, 'partial')
 })
 
 test('refuses null, negative or implausible xG-derived intensities', () => {
