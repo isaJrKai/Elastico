@@ -43,8 +43,8 @@ export interface CalibrationBin {
   lowerBound: number
   upperBound: number
   count: number
-  meanPredicted: number
-  observedFrequency: number
+  meanPredicted: number | null
+  observedFrequency: number | null
 }
 
 export interface OutcomeCalibration {
@@ -184,8 +184,8 @@ function buildCalibrationBins(
     lowerBound: index / binCount,
     upperBound: (index + 1) / binCount,
     count: 0,
-    meanPredicted: 0,
-    observedFrequency: 0,
+    meanPredicted: null,
+    observedFrequency: null,
   }))
 
   const sums = Array.from({ length: binCount }, () => ({
