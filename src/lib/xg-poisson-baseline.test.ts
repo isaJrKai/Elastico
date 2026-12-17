@@ -107,11 +107,11 @@ test('runs when required xG evidence exists even if unrelated evidence is missin
 test('refuses null, negative or implausible xG-derived intensities', () => {
   assert.throws(() => forecastWithIndependentPoissonXg(context({
     home: { ...context().home, xgPerGame: { ...feature(0), value: null } },
-  })), /All four xG/xGA inputs/)
+  })), /Required xG\/xGA evidence unavailable/)
 
   assert.throws(() => forecastWithIndependentPoissonXg(context({
     home: { ...context().home, xgPerGame: feature(-1) },
-  })), /All four xG/xGA inputs/)
+  })), /Required xG\/xGA evidence unavailable/)
 
   assert.throws(() => forecastWithIndependentPoissonXg(context({
     home: { ...context().home, xgPerGame: feature(100) },
