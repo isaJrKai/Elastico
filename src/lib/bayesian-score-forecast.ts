@@ -234,8 +234,6 @@ export function forecastBayesianPosteriorPredictive(
 
     homeLambdaSamples.push(homeLambda)
     awayLambdaSamples.push(awayLambda)
-    homeGoalsSamples.push(homeGoals)
-    awayGoalsSamples.push(awayGoals)
 
     if (homeGoals > awayGoals) homeWins++
     else if (homeGoals === awayGoals) draws++
