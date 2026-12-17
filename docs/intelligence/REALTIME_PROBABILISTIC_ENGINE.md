@@ -463,7 +463,7 @@ Use a shared collector:
 
 A serverless web route is suitable for a bounded forecast request. It is not a substitute for a durable, low-latency event collector. If the provider only offers polling, the polling schedule must respect the plan and measured feed latency. A paid event stream or webhook plus a queue/worker may become necessary.
 
-The current API-Sports free-plan quota is not a credible basis for a large number of per-user live requests. The prototype route is deliberately user-rate-limited and must be replaced with shared ingestion before wider use.
+The current API-Sports free-plan quota is not a credible basis for a large number of per-user live requests. The repository's current Vercel fixture schedule runs every two hours, which is useful for general fixture maintenance but is not a live observation cadence. The prototype route is therefore administrator-only, rate-limited and intended for controlled research. It must be replaced with shared, quota-aware ingestion before wider use.
 
 ## 10. Evaluation: live predictions must earn trust
 
@@ -578,7 +578,7 @@ The current build branch adds:
 
 - **src/lib/live-probability-engine.ts:** exact score-conditioned Gamma-Poisson posterior predictive engine.
 - **src/lib/live-probability-engine.test.ts:** mathematical and input-validation tests.
-- **src/app/api/intelligence/live/[matchId]/forecast/route.ts:** authenticated, rate-limited, no-store live forecast endpoint using API-Sports.
+- **src/app/api/intelligence/live/[matchId]/forecast/route.ts:** administrator-only, rate-limited, no-store live forecast endpoint using API-Sports.
 - An API-Sports fetch option so live fixture retrieval bypasses the normal 120-second cache.
 - A test-script entry for the new unit suite.
 
