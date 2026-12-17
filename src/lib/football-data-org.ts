@@ -107,7 +107,6 @@ export async function fetchCompetitions(): Promise<FDCompetition[]> {
     const res = await fetch(`${BASE}/competitions`, {
       headers: headers(),
       next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(8_000), // cache 1 hour
       signal: AbortSignal.timeout(8_000),
     })
     if (!res.ok) {
@@ -166,7 +165,6 @@ export async function fetchMatches(
     const res = await fetch(url, {
       headers: headers(),
       next: { revalidate: 120 },
-      signal: AbortSignal.timeout(8_000), // cache 2 min
       signal: AbortSignal.timeout(8_000),
     })
     if (!res.ok) {
