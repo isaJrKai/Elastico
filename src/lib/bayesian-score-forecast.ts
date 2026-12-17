@@ -198,8 +198,6 @@ export function forecastBayesianPosteriorPredictive(
   }
   const random = mulberry32(derivedSeed)
 
-  const homeGoalsSamples: number[] = []
-  const awayGoalsSamples: number[] = []
   const homeLambdaSamples: number[] = []
   const awayLambdaSamples: number[] = []
   const scoreCounts = new Map<string, number>()
@@ -296,8 +294,10 @@ export function forecastBayesianPosteriorPredictive(
       homeAdvantageVariance: posterior.homeAdvantage.variance,
     },
     expectedGoals: {
-      homeMean: homeGoalsSamples.reduce((sum, value) => sum + value, 0) / sampleCount,
-      awayMean: awayGoalsSamples.reduce((sum, value) => sum + value, 0) / sampleCount,
+      // Posterior expected goals are the posterior-averaged conditional intensities,
+      // not the realized Monte Carlo goal counts (which include match randomness).
+      homeMean: homeLambdaSamples.reduce((sum, value) => sum + value, 0) / sampleCount,
+      awayMean: awayLambdaSamples.reduce((sum, value) => sum + value, 0) / sampleCount,
       homeMean90Interval: [quantile(homeLambdaSamples, 0.05), quantile(homeLambdaSamples, 0.95)],
       awayMean90Interval: [quantile(awayLambdaSamples, 0.05), quantile(awayLambdaSamples, 0.95)],
     },
