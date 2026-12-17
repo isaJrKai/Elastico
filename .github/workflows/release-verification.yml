@@ -32,6 +32,9 @@ jobs:
       - name: Resolve exact patched dependency graph
         run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps
 
+      - name: Apply non-breaking security fixes to lockfile
+        run: npm audit fix --package-lock-only --ignore-scripts --legacy-peer-deps
+
       - name: Install exact lockfile
         run: npm ci --legacy-peer-deps
 
