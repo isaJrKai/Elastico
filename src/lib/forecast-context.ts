@@ -436,9 +436,33 @@ export async function loadPreMatchForecastContext(
     elo: makeEloFeature('away'),
   }
 
-  for (const [side, team] of [['home', home], ['away', away]] as const) {
-    for (const [featureName, feature] of Object.entries(team)) {
-      if (featureName !== 'teamId' && featureName !== 'name' && feature.value === null) {
+  const featureSets: Array<{
+    side: 'home' | 'away'
+    features: Record<string, ForecastFeature>
+  }> = [
+    {
+      side: 'home',
+      features: {
+        xgPerGame: home.xgPerGame,
+        xgaPerGame: home.xgaPerGame,
+        goalsConcededPerGame: home.goalsConcededPerGame,
+        elo: home.elo,
+      },
+    },
+    {
+      side: 'away',
+      features: {
+        xgPerGame: away.xgPerGame,
+        xgaPerGame: away.xgaPerGame,
+        goalsConcededPerGame: away.goalsConcededPerGame,
+        elo: away.elo,
+      },
+    },
+  ]
+
+  for (const { side, features } of featureSets) {
+    for (const [featureName, feature] of Object.entries(features)) {
+      if (feature.value === null) {
         missing.push(`${side}.${featureName}: ${feature.reason || 'Unavailable'}`)
       }
     }
