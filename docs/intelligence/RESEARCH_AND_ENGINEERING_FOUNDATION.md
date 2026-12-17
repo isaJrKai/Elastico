@@ -345,6 +345,38 @@ Every model release must pass all of the following:
 **The standard is not “more advanced mathematics.” The standard is a more accurate, calibrated, explainable forecast on genuinely unseen matches.**
 
 
+
+
+## 13. Executable foundation added on the research branch — December 17, 2026
+
+The following code exists on `research/intelligence-foundation-2026` and is under CI review. It is deliberately isolated from the production prediction experience.
+
+| Component | What it does | What it does not claim |
+|---|---|---|
+| `forecast-evaluation.ts` | Log loss, multiclass Brier, ranked probability score, calibration bins, matched model/market comparison, and guards against duplicate fixtures, mixed model versions and future market snapshots | It is not yet a historical backtest runner; it scores supplied, already-settled forecasts. |
+| `rolling-elo.ts` | Reconstructs ratings chronologically from completed, same-competition results available before the forecast cutoff | It is not a calibrated probability model and does not trust stored `Team.eloRating`. |
+| `forecast-context.ts` | Read-only, point-in-time fixture evidence assembled from PostgreSQL: result history, source-matched Understat xG/xGA, timestamped odds, recent goals-conceded rates, reconstructed ELO and the Bayesian strength fit | Existing tables are not a complete immutable event/odds warehouse. A later overwrite can make an old historic snapshot unavailable; the cutoff guard excludes rows whose current last-sync timestamp is later than the forecast. |
+| `bayesian-attack-defence.ts` | Recency-weighted Gamma-Poisson mean-field approximation for attack, defensive susceptibility and home advantage; exposes posterior means, variances, effective sample weight and data sufficiency | It is **not** an exact MCMC posterior, and is **not** an implementation of the 2026 paper's adaptive commensurate-prior / spike-and-slab method. |
+| `bayesian-score-forecast.ts` | Samples the Gamma latent factors and then home/away Poisson scores; returns posterior-predictive 1X2, totals, BTTS, scorelines, goal-intensity intervals and Monte Carlo standard errors | It assumes conditionally independent goal counts and has no live event covariates or calibrated link to betting profitability. |
+| `xg-poisson-baseline.ts` | Transparent independent-Poisson benchmark using team xG and opponent xGA | It is a simple baseline, not a discovered edge. |
+| `/api/intelligence/forecast/[matchId]/context` | Authenticated, rate-limited, read-only evidence endpoint | It does not write forecast snapshots or mutate the production engine. |
+| `/api/intelligence/forecast/[matchId]` | Authenticated independent-Poisson candidate endpoint | It does not create a user prediction or replace the existing API. |
+| `/api/intelligence/forecast/[matchId]/bayesian` | Authenticated Bayesian posterior-predictive candidate endpoint | It is research output, not a recommended bet or production-promoted forecast. |
+
+The current implementation purposely returns unavailable or insufficient status when the needed data is absent. The Understat team-analytic table does not persist the number of matches used to create its xG/xGA averages, so the context marks that sample size as unknown instead of inventing it.
+
+### Test and deployment gate
+
+The CI suite now includes unit coverage for forecast scoring and calibration, chronological ELO filtering, point-in-time feature transformations, xG-based score distributions, Bayesian posterior fitting and reproducible posterior-predictive simulation. A green CI build demonstrates type correctness and packaging; it does **not** demonstrate forecast skill. No production migration, database writes, key changes, live deployment or replacement of existing prediction probabilities has been made.
+
+### What remains before we can say “intelligent”
+
+1. A durable immutable forecast ledger is required. Current user `Prediction` rows do not preserve the full 1X2 probability vector, model version, data/market snapshot and calibration metadata needed for rigorous outcome evaluation.
+2. Build a rolling-origin backtest runner over point-in-time fixture and market snapshots, with benchmark scores and calibration reports by league/season.
+3. Compare independent Poisson, current engine, rolling ELO, Bayesian posterior-predictive and de-vigged market forecasts on exactly the same fixtures.
+4. Only after evaluation should we decide whether to add Dixon–Coles dependence correction, negative-binomial/zero-inflated goal distributions, dynamic Bayesian priors or in-play Cox-process state updates.
+5. Add a constrained AI tool loop after the numerical interfaces are stable: resolve entity/fixture, retrieve evidence, run forecast, inspect calibration, compare markets, then explain the result with evidence and missingness.
+
 ### Hugging Face dataset candidates — inspected December 17, 2026
 
 These are discovery candidates. None should be loaded into the production database until file integrity, source provenance, point-in-time fields, upstream permissions and entity coverage have been validated.
