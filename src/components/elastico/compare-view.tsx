@@ -54,25 +54,32 @@ export default function CompareView() {
   // Stat comparisons — real data preferred, derived from basic stats when missing
   const statComparisons = useMemo(() => {
     if (!homeTeam || !awayTeam) return []
-    const homePlayed = homeTeam.wins + homeTeam.draws + homeTeam.losses
-    const awayPlayed = awayTeam.wins + awayTeam.draws + awayTeam.losses
+    const playedFor = (team: Team) => team.played ?? (
+      team.wins != null && team.draws != null && team.losses != null
+        ? team.wins + team.draws + team.losses
+        : null
+    )
+    const homePlayed = playedFor(homeTeam)
+    const awayPlayed = playedFor(awayTeam)
+    const teamFreshness = (team: Team) => team.statsFreshness === 'STALE' ? 'STALE' : 'CURRENT'
+    const pairedFreshness = (a: Team, b: Team) => teamFreshness(a) === 'STALE' || teamFreshness(b) === 'STALE' ? 'STALE' : 'CURRENT'
 
     // Only display metrics that exist in the team record. Goals per game is
     // reported separately; it is not a substitute for xG, possession or pressing.
     return [
-      { label: 'xG per Game', home: homeTeam.xgPerGame, away: awayTeam.xgPerGame, higher: 'higher' as const, truthClass: homeTeam.xgPerGame != null && awayTeam.xgPerGame != null ? (homeTeam.xgTruthClass || awayTeam.xgTruthClass || 'REAL') : 'MISSING', source: homeTeam.xgSource || awayTeam.xgSource || null },
-      { label: 'xGA per Game', home: homeTeam.xgaPerGame, away: awayTeam.xgaPerGame, higher: 'lower' as const, truthClass: homeTeam.xgaPerGame != null && awayTeam.xgaPerGame != null ? (homeTeam.xgTruthClass || awayTeam.xgTruthClass || 'REAL') : 'MISSING', source: homeTeam.xgSource || awayTeam.xgSource || null },
-      { label: 'Possession %', home: homeTeam.possession, away: awayTeam.possession, higher: 'higher' as const, truthClass: homeTeam.possession != null && awayTeam.possession != null ? 'REAL' : 'MISSING', source: null },
-      { label: 'Pass Accuracy %', home: homeTeam.passAccuracy, away: awayTeam.passAccuracy, higher: 'higher' as const, truthClass: homeTeam.passAccuracy != null && awayTeam.passAccuracy != null ? 'REAL' : 'MISSING', source: null },
-      { label: 'Press Intensity', home: homeTeam.pressIntensity, away: awayTeam.pressIntensity, higher: 'higher' as const, truthClass: homeTeam.pressIntensity != null && awayTeam.pressIntensity != null ? 'UNVERIFIED' : 'MISSING', source: null },
-      { label: 'Goals For', home: homeTeam.goalsFor, away: awayTeam.goalsFor, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Goals Against', home: homeTeam.goalsAgainst, away: awayTeam.goalsAgainst, higher: 'lower' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Wins', home: homeTeam.wins, away: awayTeam.wins, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Draws', home: homeTeam.draws, away: awayTeam.draws, higher: 'neutral' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Losses', home: homeTeam.losses, away: awayTeam.losses, higher: 'lower' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'GD', home: homeTeam.goalsFor - homeTeam.goalsAgainst, away: awayTeam.goalsFor - awayTeam.goalsAgainst, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Avg Goals/Game', home: homePlayed > 0 ? +(homeTeam.goalsFor / homePlayed).toFixed(2) : null, away: awayPlayed > 0 ? +(awayTeam.goalsFor / awayPlayed).toFixed(2) : null, higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'match results' },
-      { label: 'Win Rate %', home: homePlayed > 0 ? +((homeTeam.wins / homePlayed) * 100).toFixed(1) : null, away: awayPlayed > 0 ? +((awayTeam.wins / awayPlayed) * 100).toFixed(1) : null, higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'match results' },
+      { label: 'xG per Game', home: homeTeam.xgPerGame, away: awayTeam.xgPerGame, higher: 'higher' as const, truthClass: homeTeam.xgPerGame != null && awayTeam.xgPerGame != null ? (homeTeam.xgTruthClass || awayTeam.xgTruthClass || 'REAL') : 'MISSING', source: homeTeam.xgSource || awayTeam.xgSource || null, freshness: homeTeam.xgFreshness === 'STALE' || awayTeam.xgFreshness === 'STALE' ? 'STALE' : 'CURRENT' },
+      { label: 'xGA per Game', home: homeTeam.xgaPerGame, away: awayTeam.xgaPerGame, higher: 'lower' as const, truthClass: homeTeam.xgaPerGame != null && awayTeam.xgaPerGame != null ? (homeTeam.xgTruthClass || awayTeam.xgTruthClass || 'REAL') : 'MISSING', source: homeTeam.xgSource || awayTeam.xgSource || null, freshness: homeTeam.xgFreshness === 'STALE' || awayTeam.xgFreshness === 'STALE' ? 'STALE' : 'CURRENT' },
+      { label: 'Possession %', home: homeTeam.possession, away: awayTeam.possession, higher: 'higher' as const, truthClass: homeTeam.possession != null && awayTeam.possession != null ? 'REAL' : 'MISSING', source: null, freshness: 'MISSING' },
+      { label: 'Pass Accuracy %', home: homeTeam.passAccuracy, away: awayTeam.passAccuracy, higher: 'higher' as const, truthClass: homeTeam.passAccuracy != null && awayTeam.passAccuracy != null ? 'REAL' : 'MISSING', source: null, freshness: 'MISSING' },
+      { label: 'Press Intensity', home: homeTeam.pressIntensity, away: awayTeam.pressIntensity, higher: 'higher' as const, truthClass: homeTeam.pressIntensity != null && awayTeam.pressIntensity != null ? 'UNVERIFIED' : 'MISSING', source: null, freshness: 'MISSING' },
+      { label: 'Goals For', home: homeTeam.goalsFor, away: awayTeam.goalsFor, higher: 'higher' as const, truthClass: homeTeam.goalsFor != null && awayTeam.goalsFor != null ? 'REAL' : 'MISSING', source: homeTeam.statsSource || awayTeam.statsSource || null, freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'Goals Against', home: homeTeam.goalsAgainst, away: awayTeam.goalsAgainst, higher: 'lower' as const, truthClass: homeTeam.goalsAgainst != null && awayTeam.goalsAgainst != null ? 'REAL' : 'MISSING', source: homeTeam.statsSource || awayTeam.statsSource || null, freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'Wins', home: homeTeam.wins, away: awayTeam.wins, higher: 'higher' as const, truthClass: homeTeam.wins != null && awayTeam.wins != null ? 'REAL' : 'MISSING', source: homeTeam.statsSource || awayTeam.statsSource || null, freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'Draws', home: homeTeam.draws, away: awayTeam.draws, higher: 'neutral' as const, truthClass: homeTeam.draws != null && awayTeam.draws != null ? 'REAL' : 'MISSING', source: homeTeam.statsSource || awayTeam.statsSource || null, freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'Losses', home: homeTeam.losses, away: awayTeam.losses, higher: 'lower' as const, truthClass: homeTeam.losses != null && awayTeam.losses != null ? 'REAL' : 'MISSING', source: homeTeam.statsSource || awayTeam.statsSource || null, freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'GD', home: homeTeam.goalsFor != null && homeTeam.goalsAgainst != null ? homeTeam.goalsFor - homeTeam.goalsAgainst : null, away: awayTeam.goalsFor != null && awayTeam.goalsAgainst != null ? awayTeam.goalsFor - awayTeam.goalsAgainst : null, higher: 'higher' as const, truthClass: homeTeam.goalsFor != null && homeTeam.goalsAgainst != null && awayTeam.goalsFor != null && awayTeam.goalsAgainst != null ? 'REAL' : 'MISSING', source: homeTeam.statsSource || awayTeam.statsSource || null, freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'Avg Goals/Game', home: homePlayed != null && homePlayed > 0 && homeTeam.goalsFor != null ? +(homeTeam.goalsFor / homePlayed).toFixed(2) : null, away: awayPlayed != null && awayPlayed > 0 && awayTeam.goalsFor != null ? +(awayTeam.goalsFor / awayPlayed).toFixed(2) : null, higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'match results', freshness: pairedFreshness(homeTeam, awayTeam) },
+      { label: 'Win Rate %', home: homePlayed != null && homePlayed > 0 && homeTeam.wins != null ? +((homeTeam.wins / homePlayed) * 100).toFixed(1) : null, away: awayPlayed != null && awayPlayed > 0 && awayTeam.wins != null ? +((awayTeam.wins / awayPlayed) * 100).toFixed(1) : null, higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'match results', freshness: pairedFreshness(homeTeam, awayTeam) },
     ]
   }, [homeTeam, awayTeam])
 
@@ -320,6 +327,7 @@ export default function CompareView() {
                         {tc && tc !== 'REAL' && tc !== 'DERIVED' && (
                           <span className="ml-1 text-yellow-500/70">{tc}</span>
                         )}
+                        {stat.freshness === 'STALE' && <span className="ml-1 text-amber-500/80">STALE</span>}
                         {tc === 'DERIVED' && src && (
                           <span className="ml-1 text-blue-400/70">DERIVED · {src}</span>
                         )}
@@ -353,6 +361,7 @@ export default function CompareView() {
                     <span className="text-[10px] text-muted-foreground w-28 shrink-0 hidden lg:block">
                       {stat.label}
                       {tc === 'REAL' && <span className="ml-1 text-emerald-500/80">REAL</span>}
+                      {stat.freshness === 'STALE' && <span className="ml-1 text-amber-500/80">STALE</span>}
                       {tc === 'DERIVED' && <span className="ml-1 text-blue-400/80">DERIVED</span>}
                       {tc && tc !== 'REAL' && tc !== 'DERIVED' && tc !== 'MISSING' && <span className="ml-1 text-yellow-500/70">{tc}</span>}
                       {src && <span className="ml-1 text-muted-foreground/50">via {src}</span>}

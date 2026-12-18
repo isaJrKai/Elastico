@@ -99,13 +99,18 @@ export interface Team {
   code: string
   primaryColor: string
   secondaryColor: string
-  eloRating: number
-  form: string
-  wins: number
-  draws: number
-  losses: number
-  goalsFor: number
-  goalsAgainst: number
+  eloRating: number | null
+  form: string | null
+  wins: number | null
+  draws: number | null
+  losses: number | null
+  goalsFor: number | null
+  goalsAgainst: number | null
+  played?: number | null
+  points?: number | null
+  statsFreshness?: string | null
+  statsSource?: string | null
+  lastSyncedAt?: string | null
   group: string | null
   rank: number | null
   coachName: string | null
