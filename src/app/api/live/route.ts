@@ -1,3 +1,4 @@
+import { normalizeMatchScores } from '@/lib/match-data'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import {
@@ -188,8 +189,8 @@ export async function GET(request: NextRequest) {
                 logo: m.awayTeam.logo,
                 color: m.awayTeam.primaryColor,
               },
-              homeScore: m.homeScore,
-              awayScore: m.awayScore,
+              homeScore: normalizeMatchScores(m.homeScore, m.awayScore, m.status).home,
+              awayScore: normalizeMatchScores(m.homeScore, m.awayScore, m.status).away,
               status: m.status,
               date: m.date?.toISOString() || null,
               venue: m.venue,
