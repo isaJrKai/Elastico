@@ -510,25 +510,26 @@ export const useElasticoStore = create<ElasticoStore>()((set, get) => ({
   fetchLiveScores: async (league?: string) => {
     set({ isLiveLoading: true })
     try {
-      const url = league ? `/api/live?league=${league}` : '/api/live'
-      const res = await fetch(url)
-      if (res.ok) {
-        const data = await res.json()
-        // Sanitize: ensure team fields are safe objects (never render raw)
-        const matches = (data.matches || []).map((m: any) => ({
-          ...m,
-          // Keep team objects but guarantee .name exists for safe rendering
-          homeTeam: m.homeTeam && typeof m.homeTeam === 'object'
-            ? { name: String(m.homeTeam.name || 'Home'), ...m.homeTeam }
-            : m.homeTeam,
-          awayTeam: m.awayTeam && typeof m.awayTeam === 'object'
-            ? { name: String(m.awayTeam.name || 'Away'), ...m.awayTeam }
-            : m.awayTeam,
-        }))
-        set({ liveMatches: matches, isLiveLoading: false })
-      } else {
-        set({ isLiveLoading: false })
-      }
+      const params = new URLSearchParams({ limit: '200' })
+      if (league) params.set('league', league)
+      const res = await fetch(`/api/matches?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      })
+      if (!res.ok) throw new Error(`Live match feed returned ${res.status}`)
+      const data = await res.json()
+      // This endpoint is provider-first; retain all current fixtures for the
+      // dashboard while LiveTicker itself filters to live/halftime matches.
+      const matches = (data.matches || []).map((m: any) => ({
+        ...m,
+        homeTeam: m.homeTeam && typeof m.homeTeam === 'object'
+          ? { name: String(m.homeTeam.name || 'Team unavailable'), ...m.homeTeam }
+          : m.homeTeam,
+        awayTeam: m.awayTeam && typeof m.awayTeam === 'object'
+          ? { name: String(m.awayTeam.name || 'Team unavailable'), ...m.awayTeam }
+          : m.awayTeam,
+      }))
+      set({ liveMatches: matches, isLiveLoading: false })
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unknown error'
       console.error('Failed to fetch live scores:', e)
