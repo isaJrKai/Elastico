@@ -63,21 +63,21 @@ export interface Match {
   group: string | null
   date: string | null
   status: string
-  homeScore: number
-  awayScore: number
+  homeScore: number | null
+  awayScore: number | null
   homeXg: number | null
   awayXg: number | null
   homeXgSource: string | null
   awayXgSource: string | null
   homeXgTruthClass: string | null
   awayXgTruthClass: string | null
-  possessionHome: number
-  shotsHome: number
-  shotsAway: number
-  shotsOnTargetHome: number
-  shotsOnTargetAway: number
-  cornersHome: number
-  cornersAway: number
+  possessionHome: number | null
+  shotsHome: number | null
+  shotsAway: number | null
+  shotsOnTargetHome: number | null
+  shotsOnTargetAway: number | null
+  cornersHome: number | null
+  cornersAway: number | null
   venue: string | null
   weather: string | null
   temperature: number | null
