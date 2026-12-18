@@ -119,13 +119,10 @@ function checkMarketConvergence(data: MarketConvergenceData) {
   if (!historical_clv_tracking || historical_clv_tracking.length === 0) {
     return {
       passed: false,
-      meanClvEdge: 0,
+      status: 'INSUFFICIENT_DATA',
+      meanClvEdge: null,
       count: 0,
-      alert: {
-        severity: 'CRITICAL',
-        issue: 'No CLV tracking data available',
-        details: 'Cannot assess market convergence without historical CLV data.',
-      },
+      details: 'No closing-line-value observations are stored yet. Market convergence cannot be assessed.',
     }
   }
 
