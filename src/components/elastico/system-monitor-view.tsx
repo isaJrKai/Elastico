@@ -95,6 +95,7 @@ function statusBgClass(status: string) {
   const c = statusColor(status)
   if (c === '#00e676') return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
   if (c === '#eab308') return 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30'
+  if (c === '#64748b') return 'bg-muted text-muted-foreground border-border'
   return 'bg-red-500/15 text-red-400 border-red-500/30'
 }
 
