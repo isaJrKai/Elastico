@@ -507,10 +507,12 @@ export function TacticalView() {
 
             {/* Quick stat comparison row */}
             {(() => {
-              const homePlayed = homeTeam!.wins + homeTeam!.draws + homeTeam!.losses
-              const awayPlayed = awayTeam!.wins + awayTeam!.draws + awayTeam!.losses
-              const homeGoalsPerGame = homePlayed > 0 ? homeTeam!.goalsFor / homePlayed : null
-              const awayGoalsPerGame = awayPlayed > 0 ? awayTeam!.goalsFor / awayPlayed : null
+              const homeRecordAvailable = homeTeam!.wins != null && homeTeam!.draws != null && homeTeam!.losses != null
+              const awayRecordAvailable = awayTeam!.wins != null && awayTeam!.draws != null && awayTeam!.losses != null
+              const homePlayed = homeRecordAvailable ? homeTeam!.wins! + homeTeam!.draws! + homeTeam!.losses! : 0
+              const awayPlayed = awayRecordAvailable ? awayTeam!.wins! + awayTeam!.draws! + awayTeam!.losses! : 0
+              const homeGoalsPerGame = homePlayed > 0 && homeTeam!.goalsFor != null ? homeTeam!.goalsFor / homePlayed : null
+              const awayGoalsPerGame = awayPlayed > 0 && awayTeam!.goalsFor != null ? awayTeam!.goalsFor / awayPlayed : null
               const possessionAvailable = homeTeam!.possession != null && awayTeam!.possession != null
               const possessionGap = possessionAvailable
                 ? Math.abs(homeTeam!.possession! - awayTeam!.possession!)
@@ -520,14 +522,14 @@ export function TacticalView() {
                 <StatBlock
                   label="Home Goals/Game"
                   value={homeGoalsPerGame != null ? homeGoalsPerGame.toFixed(2) : 'N/A'}
-                  dataClass={homeGoalsPerGame != null ? 'DERIVED' : 'MISSING'}
+                  dataClass={homeGoalsPerGame == null ? 'MISSING' : homeTeam!.statsFreshness === 'STALE' ? 'STALE' : 'DERIVED'}
                   compact
                   className="p-3 rounded-lg bg-card border border-border/60"
                 />
                 <StatBlock
                   label="Away Goals/Game"
                   value={awayGoalsPerGame != null ? awayGoalsPerGame.toFixed(2) : 'N/A'}
-                  dataClass={awayGoalsPerGame != null ? 'DERIVED' : 'MISSING'}
+                  dataClass={awayGoalsPerGame == null ? 'MISSING' : awayTeam!.statsFreshness === 'STALE' ? 'STALE' : 'DERIVED'}
                   compact
                   className="p-3 rounded-lg bg-card border border-border/60"
                 />
