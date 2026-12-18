@@ -80,60 +80,31 @@ const RADAR_DIMS = [
   { key: 'setPiece', label: 'Set Piece' },
 ]
 
-// ── Derived Tactical Profiles ───────────────────────────────────────────
-// Generates tactical dimensions from real team metrics where available.
-// When advanced analytics are missing, computes approximate values from basic stats.
-
-function deriveTacticalProfile(team: {
+// ── Tactical Profiles ───────────────────────────────────────────────────────
+// The current provider records do not expose a calibrated, comparable 0–100
+// tactical profile. Raw goals, results and possession are not converted into
+// arbitrary radar scores.
+function deriveTacticalProfile(_team: {
   style: string | null
   xgPerGame: number | null
   xgaPerGame: number | null
   possession: number | null
   pressIntensity: number | null
   passAccuracy: number | null
-  // Basic stats for fallback derivation
   wins?: number
   draws?: number
   losses?: number
   goalsFor?: number
   goalsAgainst?: number
 }) {
-  const wins = team.wins ?? 0
-  const draws = team.draws ?? 0
-  const losses = team.losses ?? 0
-  const goalsFor = team.goalsFor ?? 0
-  const goalsAgainst = team.goalsAgainst ?? 0
-  const played = Math.max(wins + draws + losses, 1)
-
-  // Attack: prefer real xG, fallback to goals per game scaled to 0-95
-  const attack = team.xgPerGame != null
-    ? Math.min(95, Math.max(20, team.xgPerGame * 25))
-    : Math.min(95, Math.max(20, (goalsFor / played) * 15))
-
-  // Defense: prefer real xGA, fallback to inverse of goals conceded
-  const defense = team.xgaPerGame != null
-    ? Math.min(95, Math.max(20, 100 - team.xgaPerGame * 30))
-    : Math.min(95, Math.max(20, 100 - (goalsAgainst / played) * 25))
-
-  // Midfield: prefer real possession + pass accuracy, fallback to points percentage
-  const midfield = (team.possession != null && team.passAccuracy != null)
-    ? Math.min(95, Math.max(20, team.possession * 0.7 + team.passAccuracy * 0.2))
-    : Math.min(95, Math.max(20, ((wins + draws * 0.5) / played) * 80 + 20))
-
-  // Pressing: prefer real pressIntensity, fallback to win ratio proxy
-  const pressing = team.pressIntensity != null && team.pressIntensity > 0
-    ? Math.min(95, Math.max(20, team.pressIntensity))
-    : Math.min(95, Math.max(20, (wins / played) * 90 + 20))
-
-  // Possession: prefer real possession, fallback to goal diff proxy (clamped 30-70)
-  const possession = team.possession != null
-    ? Math.min(95, Math.max(20, team.possession))
-    : Math.min(70, Math.max(30, 50 + ((goalsFor - goalsAgainst) / played) * 3))
-
-  // Set piece: goal efficiency proxy
-  const setPiece = Math.min(95, Math.max(20, ((goalsFor - goalsAgainst) / Math.max(goalsFor, 1)) * 40 + 50))
-
-  return { attack, midfield, defense, pressing, possession, setPiece }
+  return {
+    attack: null as number | null,
+    midfield: null as number | null,
+    defense: null as number | null,
+    pressing: null as number | null,
+    possession: null as number | null,
+    setPiece: null as number | null,
+  }
 }
 
 // ── Pitch Component ─────────────────────────────────────────────────────
@@ -285,54 +256,73 @@ export function TacticalView() {
     })
   }, [homeProfile, awayProfile, homeTeam, awayTeam])
 
-  // Style comparison bar chart
+  // Raw metrics remain in their native units; missing values stay unavailable.
   const styleData = useMemo(() => {
     if (!homeTeam || !awayTeam) return []
-    const homePlayed = Math.max(homeTeam.wins + homeTeam.draws + homeTeam.losses, 1)
-    const awayPlayed = Math.max(awayTeam.wins + awayTeam.draws + awayTeam.losses, 1)
-
-    // Derived possession fallback (goal diff proxy, clamped 30-70)
-    const homePossDerived = Math.min(70, Math.max(30, 50 + ((homeTeam.goalsFor - homeTeam.goalsAgainst) / homePlayed) * 3))
-    const awayPossDerived = Math.min(70, Math.max(30, 50 + ((awayTeam.goalsFor - awayTeam.goalsAgainst) / awayPlayed) * 3))
-    // Derived pass accuracy fallback
-    const homePassDerived = Math.min(95, ((homeTeam.wins + homeTeam.draws) / homePlayed) * 15 + 70)
-    const awayPassDerived = Math.min(95, ((awayTeam.wins + awayTeam.draws) / awayPlayed) * 15 + 70)
-    // Derived pressing fallback
-    const homePressDerived = Math.min(95, (homeTeam.wins / homePlayed) * 90 + 20)
-    const awayPressDerived = Math.min(95, (awayTeam.wins / awayPlayed) * 90 + 20)
+    const homePlayed = homeTeam.wins + homeTeam.draws + homeTeam.losses
+    const awayPlayed = awayTeam.wins + awayTeam.draws + awayTeam.losses
+    const xgClass = (value: number | null, truthClass: string | null) =>
+      value == null ? 'MISSING' : truthClass || 'PROXY'
+    const unverifiedClass = (value: number | null) => value == null ? 'MISSING' : 'PROXY'
 
     return [
       {
-        metric: 'xG/Game',
-        [homeTeam.code]: homeTeam.xgPerGame ?? +(homeTeam.goalsFor / homePlayed).toFixed(2),
-        [awayTeam.code]: awayTeam.xgPerGame ?? +(awayTeam.goalsFor / awayPlayed).toFixed(2),
-        dataClass: homeTeam.xgPerGame != null ? (homeTeam.xgTruthClass || 'REAL') : 'DERIVED' as const,
+        metric: 'xG / game',
+        home: homeTeam.xgPerGame,
+        away: awayTeam.xgPerGame,
+        homeClass: xgClass(homeTeam.xgPerGame, homeTeam.xgTruthClass),
+        awayClass: xgClass(awayTeam.xgPerGame, awayTeam.xgTruthClass),
+        unit: '',
       },
       {
-        metric: 'xGA/Game',
-        [homeTeam.code]: homeTeam.xgaPerGame ?? +(homeTeam.goalsAgainst / homePlayed).toFixed(2),
-        [awayTeam.code]: awayTeam.xgaPerGame ?? +(awayTeam.goalsAgainst / awayPlayed).toFixed(2),
-        dataClass: homeTeam.xgaPerGame != null ? (homeTeam.xgTruthClass || 'REAL') : 'DERIVED' as const,
+        metric: 'Goals / game',
+        home: homePlayed > 0 ? +(homeTeam.goalsFor / homePlayed).toFixed(2) : null,
+        away: awayPlayed > 0 ? +(awayTeam.goalsFor / awayPlayed).toFixed(2) : null,
+        homeClass: homePlayed > 0 ? 'DERIVED' : 'MISSING',
+        awayClass: awayPlayed > 0 ? 'DERIVED' : 'MISSING',
+        unit: '',
       },
       {
-        metric: 'Poss %',
-        [homeTeam.code]: homeTeam.possession ?? homePossDerived,
-        [awayTeam.code]: awayTeam.possession ?? awayPossDerived,
-        dataClass: (homeTeam.possession != null && awayTeam.possession != null) ? 'REAL' as const : 'DERIVED' as const,
+        metric: 'xGA / game',
+        home: homeTeam.xgaPerGame,
+        away: awayTeam.xgaPerGame,
+        homeClass: xgClass(homeTeam.xgaPerGame, homeTeam.xgTruthClass),
+        awayClass: xgClass(awayTeam.xgaPerGame, awayTeam.xgTruthClass),
+        unit: '',
       },
       {
-        metric: 'Pass Acc',
-        [homeTeam.code]: homeTeam.passAccuracy ?? homePassDerived,
-        [awayTeam.code]: awayTeam.passAccuracy ?? awayPassDerived,
-        dataClass: (homeTeam.passAccuracy != null && awayTeam.passAccuracy != null) ? 'REAL' as const : 'DERIVED' as const,
+        metric: 'Goals against / game',
+        home: homePlayed > 0 ? +(homeTeam.goalsAgainst / homePlayed).toFixed(2) : null,
+        away: awayPlayed > 0 ? +(awayTeam.goalsAgainst / awayPlayed).toFixed(2) : null,
+        homeClass: homePlayed > 0 ? 'DERIVED' : 'MISSING',
+        awayClass: awayPlayed > 0 ? 'DERIVED' : 'MISSING',
+        unit: '',
       },
       {
-        metric: 'Press',
-        [homeTeam.code]: (homeTeam.pressIntensity != null && homeTeam.pressIntensity > 0) ? homeTeam.pressIntensity : homePressDerived,
-        [awayTeam.code]: (awayTeam.pressIntensity != null && awayTeam.pressIntensity > 0) ? awayTeam.pressIntensity : awayPressDerived,
-        dataClass: (homeTeam.pressIntensity != null && homeTeam.pressIntensity > 0) ? 'DERIVED' as const : 'DERIVED' as const,
+        metric: 'Possession',
+        home: homeTeam.possession,
+        away: awayTeam.possession,
+        homeClass: unverifiedClass(homeTeam.possession),
+        awayClass: unverifiedClass(awayTeam.possession),
+        unit: '%',
       },
-    ]
+      {
+        metric: 'Pass accuracy',
+        home: homeTeam.passAccuracy,
+        away: awayTeam.passAccuracy,
+        homeClass: unverifiedClass(homeTeam.passAccuracy),
+        awayClass: unverifiedClass(awayTeam.passAccuracy),
+        unit: '%',
+      },
+      {
+        metric: 'Press intensity',
+        home: homeTeam.pressIntensity,
+        away: awayTeam.pressIntensity,
+        homeClass: unverifiedClass(homeTeam.pressIntensity),
+        awayClass: unverifiedClass(awayTeam.pressIntensity),
+        unit: '',
+      },
+    ].filter(metric => metric.home != null || metric.away != null)
   }, [homeTeam, awayTeam])
 
   // Key players (top from each team by rating)
@@ -438,7 +428,7 @@ export function TacticalView() {
             </TabsTrigger>
             <TabsTrigger value="players" className="text-xs gap-1.5 h-7 px-3">
               <Shield className="size-3" />
-              Key Players
+              Squad
             </TabsTrigger>
           </TabsList>
 
@@ -470,7 +460,7 @@ export function TacticalView() {
                     players={homeKeyPlayers.map((p) => ({ name: p.name, number: p.number, position: p.position }))}
                   />
                   <div className="flex items-center justify-between">
-                    <span className={TYPE.caption}>Style: {homeTeam!.style || 'Tactical style unavailable'}</span>
+                    <span className={TYPE.caption}>Illustrative setup · not a confirmed XI</span>
                     <StatusBadge variant="dataclass" value={homeTeam!.style ? 'DERIVED' : 'MISSING'} />
                   </div>
                 </CardContent>
@@ -502,7 +492,7 @@ export function TacticalView() {
                     players={awayKeyPlayers.map((p) => ({ name: p.name, number: p.number, position: p.position }))}
                   />
                   <div className="flex items-center justify-between">
-                    <span className={TYPE.caption}>Style: {awayTeam!.style || 'Tactical style unavailable'}</span>
+                    <span className={TYPE.caption}>Illustrative setup · not a confirmed XI</span>
                     <StatusBadge variant="dataclass" value={awayTeam!.style ? 'DERIVED' : 'MISSING'} />
                   </div>
                 </CardContent>
@@ -511,33 +501,38 @@ export function TacticalView() {
 
             {/* Quick stat comparison row */}
             {(() => {
-              const homePlayed = Math.max(homeTeam!.wins + homeTeam!.draws + homeTeam!.losses, 1)
-              const awayPlayed = Math.max(awayTeam!.wins + awayTeam!.draws + awayTeam!.losses, 1)
-              const homeXg = homeTeam!.xgPerGame ?? +(homeTeam!.goalsFor / homePlayed).toFixed(2)
-              const awayXg = awayTeam!.xgPerGame ?? +(awayTeam!.goalsFor / awayPlayed).toFixed(2)
-              const homePoss = homeTeam!.possession ?? Math.min(70, Math.max(30, 50 + ((homeTeam!.goalsFor - homeTeam!.goalsAgainst) / homePlayed) * 3))
-              const awayPoss = awayTeam!.possession ?? Math.min(70, Math.max(30, 50 + ((awayTeam!.goalsFor - awayTeam!.goalsAgainst) / awayPlayed) * 3))
+              const homePlayed = homeTeam!.wins + homeTeam!.draws + homeTeam!.losses
+              const awayPlayed = awayTeam!.wins + awayTeam!.draws + awayTeam!.losses
+              const homeGoalsPerGame = homePlayed > 0 ? homeTeam!.goalsFor / homePlayed : null
+              const awayGoalsPerGame = awayPlayed > 0 ? awayTeam!.goalsFor / awayPlayed : null
+              const possessionAvailable = homeTeam!.possession != null && awayTeam!.possession != null
+              const possessionGap = possessionAvailable
+                ? Math.abs(homeTeam!.possession! - awayTeam!.possession!)
+                : null
               return (
               <div className="grid grid-cols-3 gap-3 mt-4">
                 <StatBlock
-                  label="Home xG/Game"
-                  value={homeXg.toFixed(2)}
-                  dataClass={(homeTeam!.xgTruthClass as 'MISSING' | 'DERIVED' | 'REAL' | 'PROXY' | 'STALE' | 'UNAVAILABLE' | undefined) || 'DERIVED'}
+                  label="Home Goals/Game"
+                  value={homeGoalsPerGame != null ? homeGoalsPerGame.toFixed(2) : 'N/A'}
+                  dataClass={homeGoalsPerGame != null ? 'DERIVED' : 'MISSING'}
                   compact
                   className="p-3 rounded-lg bg-card border border-border/60"
                 />
                 <StatBlock
-                  label="Away xG/Game"
-                  value={awayXg.toFixed(2)}
-                  dataClass={(awayTeam!.xgTruthClass as 'MISSING' | 'DERIVED' | 'REAL' | 'PROXY' | 'STALE' | 'UNAVAILABLE' | undefined) || 'DERIVED'}
+                  label="Away Goals/Game"
+                  value={awayGoalsPerGame != null ? awayGoalsPerGame.toFixed(2) : 'N/A'}
+                  dataClass={awayGoalsPerGame != null ? 'DERIVED' : 'MISSING'}
                   compact
                   className="p-3 rounded-lg bg-card border border-border/60"
                 />
                 <StatBlock
                   label="Possession Gap"
-                  value={`${Math.abs(homePoss - awayPoss).toFixed(0)}%`}
-                  sublabel={homePoss > awayPoss ? homeTeam!.code : awayPoss > homePoss ? awayTeam!.code : 'Even'}
-                  dataClass={homeTeam!.possession != null && awayTeam!.possession != null ? 'DERIVED' : 'DERIVED'}
+                  value={possessionGap != null ? `${possessionGap.toFixed(0)}%` : 'N/A'}
+                  sublabel={possessionAvailable
+                    ? homeTeam!.possession! > awayTeam!.possession! ? homeTeam!.code
+                      : awayTeam!.possession! > homeTeam!.possession! ? awayTeam!.code : 'Even'
+                    : undefined}
+                  dataClass={possessionGap != null ? 'PROXY' : 'MISSING'}
                   compact
                   className="p-3 rounded-lg bg-card border border-border/60"
                 />
@@ -555,7 +550,7 @@ export function TacticalView() {
                   <StatusBadge variant="dataclass" value={dataAvailability >= 4 ? 'DERIVED' : dataAvailability > 0 ? 'PARTIAL' : 'MISSING'} />
                 </div>
                 {dataAvailability === 0 ? (
-                  <DataState type="empty" message="Insufficient real data for tactical radar. Requires xG, possession, passing, and pressing data from database." />
+                  <DataState type="empty" message="Radar withheld: no calibrated, comparable 0–100 tactical profile is connected. Raw statistics are not converted into invented tactical scores." />
                 ) : (
                 <div className="w-full mx-auto" style={{ maxWidth: 480 }}>
                   <ResponsiveContainer width="100%" aspect={1}>
@@ -633,24 +628,43 @@ export function TacticalView() {
           {/* ── STYLE TAB ── */}
           <TabsContent value="style">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-3">
-              {/* Style comparison bar chart */}
               <Card className="border-border/60 lg:col-span-2">
                 <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-4">
-                    <SectionHeader label="Playing Style Metrics" />
+                  <div className="flex items-center justify-between mb-2">
+                    <SectionHeader label="Available Team Metrics" />
                     <StatusBadge variant="dataclass" value="MIXED" />
                   </div>
-                  <ResponsiveContainer width="100%" height={260}>
-                    <BarChart data={styleData} barGap={4} barCategoryGap="20%">
-                      <CartesianGrid {...cartesianGridProps} />
-                      <XAxis dataKey="metric" {...axisProps} />
-                      <YAxis {...axisProps} domain={[0, 'auto']} />
-                      <Tooltip contentStyle={tooltipContentStyle} labelStyle={tooltipLabelStyle} wrapperStyle={{ backgroundColor: 'transparent', border: 'none' }} />
-                      <Legend {...legendProps} />
-                      <Bar dataKey={homeTeam!.code} fill={chartColor(0)} radius={[3, 3, 0, 0]} maxBarSize={32} />
-                      <Bar dataKey={awayTeam!.code} fill={chartColor(1)} radius={[3, 3, 0, 0]} maxBarSize={32} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <p className="text-[11px] text-muted-foreground mb-4">
+                    Values stay in their native units. Metrics without field-level source metadata are marked PROXY.
+                  </p>
+                  {styleData.length === 0 ? (
+                    <DataState type="empty" message="No comparable style metrics are available for these teams yet." />
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-3 text-[10px] text-muted-foreground">
+                        <span>Metric</span>
+                        <span className="text-center truncate">{homeTeam!.code}</span>
+                        <span className="text-center truncate">{awayTeam!.code}</span>
+                      </div>
+                      {styleData.map((metric) => (
+                        <div key={metric.metric} className="grid grid-cols-3 gap-3 items-center border-b border-border/40 pb-2 last:border-0">
+                          <span className="text-xs text-muted-foreground">{metric.metric}</span>
+                          <div className="flex flex-col items-center gap-1">
+                            <span className="text-sm font-semibold tabular-nums">
+                              {metric.home != null ? metric.home.toFixed(2) + metric.unit : 'N/A'}
+                            </span>
+                            <StatusBadge variant="dataclass" value={metric.homeClass} />
+                          </div>
+                          <div className="flex flex-col items-center gap-1">
+                            <span className="text-sm font-semibold tabular-nums">
+                              {metric.away != null ? metric.away.toFixed(2) + metric.unit : 'N/A'}
+                            </span>
+                            <StatusBadge variant="dataclass" value={metric.awayClass} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -662,21 +676,20 @@ export function TacticalView() {
                     <span className={TYPE.h3}>{homeTeam!.name}</span>
                   </div>
                   {(() => {
-                    const p = Math.max(homeTeam!.wins + homeTeam!.draws + homeTeam!.losses, 1)
-                    const xg = homeTeam!.xgPerGame ?? +(homeTeam!.goalsFor / p).toFixed(2)
-                    const xga = homeTeam!.xgaPerGame ?? +(homeTeam!.goalsAgainst / p).toFixed(2)
-                    const poss = homeTeam!.possession ?? Math.min(70, Math.max(30, 50 + ((homeTeam!.goalsFor - homeTeam!.goalsAgainst) / p) * 3))
-                    const pass = homeTeam!.passAccuracy ?? Math.min(95, ((homeTeam!.wins + homeTeam!.draws) / p) * 15 + 70)
-                    const press = (homeTeam!.pressIntensity != null && homeTeam!.pressIntensity > 0) ? homeTeam!.pressIntensity : Math.min(95, (homeTeam!.wins / p) * 90 + 20)
+                    const played = homeTeam!.wins + homeTeam!.draws + homeTeam!.losses
+                    const goalsPerGame = played > 0 ? homeTeam!.goalsFor / played : null
+                    const goalsAgainstPerGame = played > 0 ? homeTeam!.goalsAgainst / played : null
                     return (
-                    <div className="grid grid-cols-2 gap-3">
-                      <StatBlock label="xG/Game" value={xg.toFixed(2)} dataClass={homeTeam!.xgPerGame != null ? (homeTeam!.xgTruthClass || 'REAL') as StatBlockProps['dataClass'] : 'DERIVED' as StatBlockProps['dataClass']} compact />
-                      <StatBlock label="xGA/Game" value={xga.toFixed(2)} dataClass={homeTeam!.xgaPerGame != null ? (homeTeam!.xgTruthClass || 'REAL') as StatBlockProps['dataClass'] : 'DERIVED' as StatBlockProps['dataClass']} compact />
-                      <StatBlock label="Possession" value={`${poss.toFixed(0)}%`} dataClass={homeTeam!.possession != null ? 'REAL' : 'DERIVED'} compact />
-                      <StatBlock label="Pass Acc" value={`${pass.toFixed(0)}%`} dataClass={homeTeam!.passAccuracy != null ? 'REAL' : 'DERIVED'} compact />
-                      <StatBlock label="Press Int." value={press.toFixed(0)} dataClass={(homeTeam!.pressIntensity != null && homeTeam!.pressIntensity > 0) ? 'DERIVED' : 'DERIVED'} compact />
-                      <StatBlock label="Form" value={homeTeam!.form || 'N/A'} dataClass={homeTeam!.form ? 'REAL' : 'MISSING'} compact />
-                    </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <StatBlock label="xG/Game" value={homeTeam!.xgPerGame?.toFixed(2) ?? 'N/A'} dataClass={homeTeam!.xgPerGame != null ? (homeTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
+                        <StatBlock label="Goals/Game" value={goalsPerGame != null ? goalsPerGame.toFixed(2) : 'N/A'} dataClass={goalsPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="xGA/Game" value={homeTeam!.xgaPerGame?.toFixed(2) ?? 'N/A'} dataClass={homeTeam!.xgaPerGame != null ? (homeTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
+                        <StatBlock label="Goals Against/Game" value={goalsAgainstPerGame != null ? goalsAgainstPerGame.toFixed(2) : 'N/A'} dataClass={goalsAgainstPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="Possession" value={homeTeam!.possession != null ? homeTeam!.possession.toFixed(0) + '%' : 'N/A'} dataClass={homeTeam!.possession != null ? 'PROXY' : 'MISSING'} compact />
+                        <StatBlock label="Pass Accuracy" value={homeTeam!.passAccuracy != null ? homeTeam!.passAccuracy.toFixed(0) + '%' : 'N/A'} dataClass={homeTeam!.passAccuracy != null ? 'PROXY' : 'MISSING'} compact />
+                        <StatBlock label="Press Intensity" value={homeTeam!.pressIntensity != null ? homeTeam!.pressIntensity.toFixed(0) : 'N/A'} dataClass={homeTeam!.pressIntensity != null ? 'PROXY' : 'MISSING'} compact />
+                        <StatBlock label="Form" value={homeTeam!.form || 'N/A'} dataClass={homeTeam!.form ? 'REAL' : 'MISSING'} compact />
+                      </div>
                     )
                   })()}
                 </CardContent>
@@ -689,21 +702,20 @@ export function TacticalView() {
                     <span className={TYPE.h3}>{awayTeam!.name}</span>
                   </div>
                   {(() => {
-                    const p = Math.max(awayTeam!.wins + awayTeam!.draws + awayTeam!.losses, 1)
-                    const xg = awayTeam!.xgPerGame ?? +(awayTeam!.goalsFor / p).toFixed(2)
-                    const xga = awayTeam!.xgaPerGame ?? +(awayTeam!.goalsAgainst / p).toFixed(2)
-                    const poss = awayTeam!.possession ?? Math.min(70, Math.max(30, 50 + ((awayTeam!.goalsFor - awayTeam!.goalsAgainst) / p) * 3))
-                    const pass = awayTeam!.passAccuracy ?? Math.min(95, ((awayTeam!.wins + awayTeam!.draws) / p) * 15 + 70)
-                    const press = (awayTeam!.pressIntensity != null && awayTeam!.pressIntensity > 0) ? awayTeam!.pressIntensity : Math.min(95, (awayTeam!.wins / p) * 90 + 20)
+                    const played = awayTeam!.wins + awayTeam!.draws + awayTeam!.losses
+                    const goalsPerGame = played > 0 ? awayTeam!.goalsFor / played : null
+                    const goalsAgainstPerGame = played > 0 ? awayTeam!.goalsAgainst / played : null
                     return (
-                    <div className="grid grid-cols-2 gap-3">
-                      <StatBlock label="xG/Game" value={xg.toFixed(2)} dataClass={awayTeam!.xgPerGame != null ? (awayTeam!.xgTruthClass || 'REAL') as StatBlockProps['dataClass'] : 'DERIVED' as StatBlockProps['dataClass']} compact />
-                      <StatBlock label="xGA/Game" value={xga.toFixed(2)} dataClass={awayTeam!.xgaPerGame != null ? (awayTeam!.xgTruthClass || 'REAL') as StatBlockProps['dataClass'] : 'DERIVED' as StatBlockProps['dataClass']} compact />
-                      <StatBlock label="Possession" value={`${poss.toFixed(0)}%`} dataClass={awayTeam!.possession != null ? 'REAL' : 'DERIVED'} compact />
-                      <StatBlock label="Pass Acc" value={`${pass.toFixed(0)}%`} dataClass={awayTeam!.passAccuracy != null ? 'REAL' : 'DERIVED'} compact />
-                      <StatBlock label="Press Int." value={press.toFixed(0)} dataClass={(awayTeam!.pressIntensity != null && awayTeam!.pressIntensity > 0) ? 'DERIVED' : 'DERIVED'} compact />
-                      <StatBlock label="Form" value={awayTeam!.form || 'N/A'} dataClass={awayTeam!.form ? 'REAL' : 'MISSING'} compact />
-                    </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <StatBlock label="xG/Game" value={awayTeam!.xgPerGame?.toFixed(2) ?? 'N/A'} dataClass={awayTeam!.xgPerGame != null ? (awayTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
+                        <StatBlock label="Goals/Game" value={goalsPerGame != null ? goalsPerGame.toFixed(2) : 'N/A'} dataClass={goalsPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="xGA/Game" value={awayTeam!.xgaPerGame?.toFixed(2) ?? 'N/A'} dataClass={awayTeam!.xgaPerGame != null ? (awayTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
+                        <StatBlock label="Goals Against/Game" value={goalsAgainstPerGame != null ? goalsAgainstPerGame.toFixed(2) : 'N/A'} dataClass={goalsAgainstPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="Possession" value={awayTeam!.possession != null ? awayTeam!.possession.toFixed(0) + '%' : 'N/A'} dataClass={awayTeam!.possession != null ? 'PROXY' : 'MISSING'} compact />
+                        <StatBlock label="Pass Accuracy" value={awayTeam!.passAccuracy != null ? awayTeam!.passAccuracy.toFixed(0) + '%' : 'N/A'} dataClass={awayTeam!.passAccuracy != null ? 'PROXY' : 'MISSING'} compact />
+                        <StatBlock label="Press Intensity" value={awayTeam!.pressIntensity != null ? awayTeam!.pressIntensity.toFixed(0) : 'N/A'} dataClass={awayTeam!.pressIntensity != null ? 'PROXY' : 'MISSING'} compact />
+                        <StatBlock label="Form" value={awayTeam!.form || 'N/A'} dataClass={awayTeam!.form ? 'REAL' : 'MISSING'} compact />
+                      </div>
                     )
                   })()}
                 </CardContent>
