@@ -11,7 +11,6 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -41,7 +40,6 @@ export default function LoginView() {
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState('')
-  const [rememberMe, setRememberMe] = useState(false)
 
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
@@ -58,7 +56,7 @@ export default function LoginView() {
 
   useEffect(() => { setLogoAnim(true) }, [])
   useEffect(() => {
-    fetch('/api/admin/announcements').then(r => r.json()).then(d => { if (Array.isArray(d)) setAnnouncements(d) }).catch((err) => { console.warn('[LoginView] Failed to fetch announcements:', err) })
+    fetch('/api/announcements', { cache: 'no-store' }).then(r => r.json()).then(d => { if (Array.isArray(d)) setAnnouncements(d) }).catch((err) => { console.warn('[LoginView] Failed to fetch announcements:', err) })
   }, [])
 
   const dismiss = useCallback((id: string) => { setDismissed(prev => new Set(prev).add(id)) }, [])
@@ -70,9 +68,9 @@ export default function LoginView() {
       const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: loginEmail, password: loginPassword }) })
       const data = await res.json()
       if (!res.ok) { setLoginError(data.error || data.message || 'Login failed.'); return }
-      if (data.token) localStorage.setItem('elastico_token', data.token)
-      if (data.user) localStorage.setItem('elastico_user', JSON.stringify(data.user))
-      setUser(data.user, data.token); setView('dashboard')
+      localStorage.removeItem('elastico_token')
+      localStorage.removeItem('elastico_user')
+      setUser(data.user, null); setView('dashboard')
     } catch { setLoginError('Network error.') } finally { setLoginLoading(false) }
   }
 
@@ -80,15 +78,15 @@ export default function LoginView() {
     e.preventDefault(); setRegError('')
     if (!regName.trim()) { setRegError('Name is required.'); return }
     if (regPassword !== regConfirmPassword) { setRegError('Passwords do not match.'); return }
-    if (regPassword.length < 6) { setRegError('Password must be at least 6 characters.'); return }
+    if (regPassword.length < 12) { setRegError('Password must be at least 12 characters.'); return }
     setRegLoading(true)
     try {
       const res = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: regName, email: regEmail, password: regPassword }) })
       const data = await res.json()
       if (!res.ok) { setRegError(data.error || data.message || 'Registration failed.'); return }
-      if (data.token) localStorage.setItem('elastico_token', data.token)
-      if (data.user) localStorage.setItem('elastico_user', JSON.stringify(data.user))
-      setUser(data.user, data.token); setView('dashboard')
+      localStorage.removeItem('elastico_token')
+      localStorage.removeItem('elastico_user')
+      setUser(data.user, null); setView('dashboard')
     } catch { setRegError('Network error.') } finally { setRegLoading(false) }
   }
 
@@ -99,9 +97,9 @@ export default function LoginView() {
       const res = await fetch('/api/auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: account.email, role: account.plan, password: 'demo1234' }) })
       const data = await res.json()
       if (!res.ok) { setLoginLoading(false); setLoginError(data.error || 'Demo unavailable'); return }
-      if (data.token) localStorage.setItem('elastico_token', data.token)
-      if (data.user) localStorage.setItem('elastico_user', JSON.stringify(data.user))
-      setUser(data.user, data.token); setView('dashboard')
+      localStorage.removeItem('elastico_token')
+      localStorage.removeItem('elastico_user')
+      setUser(data.user, null); setView('dashboard')
     } catch { setLoginError('Network error.') } finally { setLoginLoading(false) }
   }
 
@@ -181,10 +179,6 @@ export default function LoginView() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <Checkbox id="remember" checked={rememberMe} onCheckedChange={(v) => setRememberMe(v === true)} className="border-border data-[state=checked]:bg-primary data-[state=checked]:border-primary" />
-                    <Label htmlFor="remember" className="text-xs text-muted-foreground cursor-pointer">Remember me</Label>
-                  </div>
 
                   <Button type="submit" disabled={loginLoading || !loginEmail || !loginPassword} className="h-10 w-full bg-primary text-sm font-semibold text-primary-foreground rounded-lg transition-colors hover:bg-primary/90 disabled:opacity-50">
                     {loginLoading ? <><Loader2 className="size-4 animate-spin" />Signing in...</> : <>Sign in<ChevronRight className="size-4" /></>}
@@ -235,7 +229,7 @@ export default function LoginView() {
                   <div className="space-y-2">
                     <Label htmlFor="reg-password" className="text-xs font-medium text-muted-foreground"><Lock className="mr-1.5 inline size-3" />Password</Label>
                     <div className="relative">
-                      <Input id="reg-password" type={showRegPassword ? 'text' : 'password'} placeholder="Min. 6 characters" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required autoComplete="new-password" className={cn(inputCls, 'pr-10')} />
+                      <Input id="reg-password" type={showRegPassword ? 'text' : 'password'} placeholder="Min. 12 characters" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required autoComplete="new-password" className={cn(inputCls, 'pr-10')} />
                       <button type="button" onClick={() => setShowRegPassword(!showRegPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-secondary-foreground" tabIndex={-1}>{showRegPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button>
                     </div>
                   </div>
