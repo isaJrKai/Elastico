@@ -91,11 +91,13 @@ function deriveTacticalProfile(_team: {
   possession: number | null
   pressIntensity: number | null
   passAccuracy: number | null
-  wins?: number
-  draws?: number
-  losses?: number
-  goalsFor?: number
-  goalsAgainst?: number
+  wins?: number | null
+  draws?: number | null
+  losses?: number | null
+  goalsFor?: number | null
+  goalsAgainst?: number | null
+  statsFreshness?: string | null
+  xgFreshness?: string | null
 }) {
   return {
     attack: null as number | null,
@@ -259,10 +261,14 @@ export function TacticalView() {
   // Raw metrics remain in their native units; missing values stay unavailable.
   const styleData = useMemo(() => {
     if (!homeTeam || !awayTeam) return []
-    const homePlayed = homeTeam.wins + homeTeam.draws + homeTeam.losses
-    const awayPlayed = awayTeam.wins + awayTeam.draws + awayTeam.losses
-    const xgClass = (value: number | null, truthClass: string | null) =>
-      value == null ? 'MISSING' : truthClass || 'PROXY'
+    const homeRecordAvailable = homeTeam.wins != null && homeTeam.draws != null && homeTeam.losses != null
+    const awayRecordAvailable = awayTeam.wins != null && awayTeam.draws != null && awayTeam.losses != null
+    const homePlayed = homeRecordAvailable ? homeTeam.wins! + homeTeam.draws! + homeTeam.losses! : 0
+    const awayPlayed = awayRecordAvailable ? awayTeam.wins! + awayTeam.draws! + awayTeam.losses! : 0
+    const xgClass = (value: number | null, truthClass: string | null, freshness?: string | null) =>
+      value == null ? 'MISSING' : freshness === 'STALE' ? 'STALE' : truthClass || 'PROXY'
+    const statsClass = (value: number | null, freshness?: string | null) =>
+      value == null ? 'MISSING' : freshness === 'STALE' ? 'STALE' : 'DERIVED'
     const unverifiedClass = (value: number | null) => value == null ? 'MISSING' : 'PROXY'
 
     return [
@@ -270,16 +276,16 @@ export function TacticalView() {
         metric: 'xG / game',
         home: homeTeam.xgPerGame,
         away: awayTeam.xgPerGame,
-        homeClass: xgClass(homeTeam.xgPerGame, homeTeam.xgTruthClass),
-        awayClass: xgClass(awayTeam.xgPerGame, awayTeam.xgTruthClass),
+        homeClass: xgClass(homeTeam.xgPerGame, homeTeam.xgTruthClass, homeTeam.xgFreshness),
+        awayClass: xgClass(awayTeam.xgPerGame, awayTeam.xgTruthClass, awayTeam.xgFreshness),
         unit: '',
       },
       {
         metric: 'Goals / game',
-        home: homePlayed > 0 ? +(homeTeam.goalsFor / homePlayed).toFixed(2) : null,
-        away: awayPlayed > 0 ? +(awayTeam.goalsFor / awayPlayed).toFixed(2) : null,
-        homeClass: homePlayed > 0 ? 'DERIVED' : 'MISSING',
-        awayClass: awayPlayed > 0 ? 'DERIVED' : 'MISSING',
+        home: homePlayed > 0 && homeTeam.goalsFor != null ? +(homeTeam.goalsFor / homePlayed).toFixed(2) : null,
+        away: awayPlayed > 0 && awayTeam.goalsFor != null ? +(awayTeam.goalsFor / awayPlayed).toFixed(2) : null,
+        homeClass: statsClass(homePlayed > 0 && homeTeam.goalsFor != null ? 1 : null, homeTeam.statsFreshness),
+        awayClass: statsClass(awayPlayed > 0 && awayTeam.goalsFor != null ? 1 : null, awayTeam.statsFreshness),
         unit: '',
       },
       {
@@ -292,10 +298,10 @@ export function TacticalView() {
       },
       {
         metric: 'Goals against / game',
-        home: homePlayed > 0 ? +(homeTeam.goalsAgainst / homePlayed).toFixed(2) : null,
-        away: awayPlayed > 0 ? +(awayTeam.goalsAgainst / awayPlayed).toFixed(2) : null,
-        homeClass: homePlayed > 0 ? 'DERIVED' : 'MISSING',
-        awayClass: awayPlayed > 0 ? 'DERIVED' : 'MISSING',
+        home: homePlayed > 0 && homeTeam.goalsAgainst != null ? +(homeTeam.goalsAgainst / homePlayed).toFixed(2) : null,
+        away: awayPlayed > 0 && awayTeam.goalsAgainst != null ? +(awayTeam.goalsAgainst / awayPlayed).toFixed(2) : null,
+        homeClass: statsClass(homePlayed > 0 && homeTeam.goalsAgainst != null ? 1 : null, homeTeam.statsFreshness),
+        awayClass: statsClass(awayPlayed > 0 && awayTeam.goalsAgainst != null ? 1 : null, awayTeam.statsFreshness),
         unit: '',
       },
       {
@@ -676,19 +682,20 @@ export function TacticalView() {
                     <span className={TYPE.h3}>{homeTeam!.name}</span>
                   </div>
                   {(() => {
-                    const played = homeTeam!.wins + homeTeam!.draws + homeTeam!.losses
-                    const goalsPerGame = played > 0 ? homeTeam!.goalsFor / played : null
-                    const goalsAgainstPerGame = played > 0 ? homeTeam!.goalsAgainst / played : null
+                    const recordAvailable = homeTeam!.wins != null && homeTeam!.draws != null && homeTeam!.losses != null
+                    const played = recordAvailable ? homeTeam!.wins! + homeTeam!.draws! + homeTeam!.losses! : 0
+                    const goalsPerGame = played > 0 && homeTeam!.goalsFor != null ? homeTeam!.goalsFor / played : null
+                    const goalsAgainstPerGame = played > 0 && homeTeam!.goalsAgainst != null ? homeTeam!.goalsAgainst / played : null
                     return (
                       <div className="grid grid-cols-2 gap-3">
-                        <StatBlock label="xG/Game" value={homeTeam!.xgPerGame?.toFixed(2) ?? 'N/A'} dataClass={homeTeam!.xgPerGame != null ? (homeTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
-                        <StatBlock label="Goals/Game" value={goalsPerGame != null ? goalsPerGame.toFixed(2) : 'N/A'} dataClass={goalsPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="xG/Game" value={homeTeam!.xgPerGame?.toFixed(2) ?? 'N/A'} dataClass={homeTeam!.xgPerGame == null ? 'MISSING' : homeTeam!.xgFreshness === 'STALE' ? 'STALE' : (homeTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass']} compact />
+                        <StatBlock label="Goals/Game" value={goalsPerGame != null ? goalsPerGame.toFixed(2) : 'N/A'} dataClass={goalsPerGame == null ? 'MISSING' : homeTeam!.statsFreshness === 'STALE' ? 'STALE' : 'DERIVED'} compact />
                         <StatBlock label="xGA/Game" value={homeTeam!.xgaPerGame?.toFixed(2) ?? 'N/A'} dataClass={homeTeam!.xgaPerGame != null ? (homeTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
-                        <StatBlock label="Goals Against/Game" value={goalsAgainstPerGame != null ? goalsAgainstPerGame.toFixed(2) : 'N/A'} dataClass={goalsAgainstPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="Goals Against/Game" value={goalsAgainstPerGame != null ? goalsAgainstPerGame.toFixed(2) : 'N/A'} dataClass={goalsAgainstPerGame == null ? 'MISSING' : homeTeam!.statsFreshness === 'STALE' ? 'STALE' : 'DERIVED'} compact />
                         <StatBlock label="Possession" value={homeTeam!.possession != null ? homeTeam!.possession.toFixed(0) + '%' : 'N/A'} dataClass={homeTeam!.possession != null ? 'PROXY' : 'MISSING'} compact />
                         <StatBlock label="Pass Accuracy" value={homeTeam!.passAccuracy != null ? homeTeam!.passAccuracy.toFixed(0) + '%' : 'N/A'} dataClass={homeTeam!.passAccuracy != null ? 'PROXY' : 'MISSING'} compact />
                         <StatBlock label="Press Intensity" value={homeTeam!.pressIntensity != null ? homeTeam!.pressIntensity.toFixed(0) : 'N/A'} dataClass={homeTeam!.pressIntensity != null ? 'PROXY' : 'MISSING'} compact />
-                        <StatBlock label="Form" value={homeTeam!.form || 'N/A'} dataClass={homeTeam!.form ? 'REAL' : 'MISSING'} compact />
+                        <StatBlock label="Form" value={homeTeam!.form || 'N/A'} dataClass={!homeTeam!.form ? 'MISSING' : homeTeam!.statsFreshness === 'STALE' ? 'STALE' : 'REAL'} compact />
                       </div>
                     )
                   })()}
@@ -702,19 +709,20 @@ export function TacticalView() {
                     <span className={TYPE.h3}>{awayTeam!.name}</span>
                   </div>
                   {(() => {
-                    const played = awayTeam!.wins + awayTeam!.draws + awayTeam!.losses
-                    const goalsPerGame = played > 0 ? awayTeam!.goalsFor / played : null
-                    const goalsAgainstPerGame = played > 0 ? awayTeam!.goalsAgainst / played : null
+                    const recordAvailable = awayTeam!.wins != null && awayTeam!.draws != null && awayTeam!.losses != null
+                    const played = recordAvailable ? awayTeam!.wins! + awayTeam!.draws! + awayTeam!.losses! : 0
+                    const goalsPerGame = played > 0 && awayTeam!.goalsFor != null ? awayTeam!.goalsFor / played : null
+                    const goalsAgainstPerGame = played > 0 && awayTeam!.goalsAgainst != null ? awayTeam!.goalsAgainst / played : null
                     return (
                       <div className="grid grid-cols-2 gap-3">
-                        <StatBlock label="xG/Game" value={awayTeam!.xgPerGame?.toFixed(2) ?? 'N/A'} dataClass={awayTeam!.xgPerGame != null ? (awayTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
-                        <StatBlock label="Goals/Game" value={goalsPerGame != null ? goalsPerGame.toFixed(2) : 'N/A'} dataClass={goalsPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="xG/Game" value={awayTeam!.xgPerGame?.toFixed(2) ?? 'N/A'} dataClass={awayTeam!.xgPerGame == null ? 'MISSING' : awayTeam!.xgFreshness === 'STALE' ? 'STALE' : (awayTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass']} compact />
+                        <StatBlock label="Goals/Game" value={goalsPerGame != null ? goalsPerGame.toFixed(2) : 'N/A'} dataClass={goalsPerGame == null ? 'MISSING' : awayTeam!.statsFreshness === 'STALE' ? 'STALE' : 'DERIVED'} compact />
                         <StatBlock label="xGA/Game" value={awayTeam!.xgaPerGame?.toFixed(2) ?? 'N/A'} dataClass={awayTeam!.xgaPerGame != null ? (awayTeam!.xgTruthClass || 'PROXY') as StatBlockProps['dataClass'] : 'MISSING'} compact />
-                        <StatBlock label="Goals Against/Game" value={goalsAgainstPerGame != null ? goalsAgainstPerGame.toFixed(2) : 'N/A'} dataClass={goalsAgainstPerGame != null ? 'DERIVED' : 'MISSING'} compact />
+                        <StatBlock label="Goals Against/Game" value={goalsAgainstPerGame != null ? goalsAgainstPerGame.toFixed(2) : 'N/A'} dataClass={goalsAgainstPerGame == null ? 'MISSING' : awayTeam!.statsFreshness === 'STALE' ? 'STALE' : 'DERIVED'} compact />
                         <StatBlock label="Possession" value={awayTeam!.possession != null ? awayTeam!.possession.toFixed(0) + '%' : 'N/A'} dataClass={awayTeam!.possession != null ? 'PROXY' : 'MISSING'} compact />
                         <StatBlock label="Pass Accuracy" value={awayTeam!.passAccuracy != null ? awayTeam!.passAccuracy.toFixed(0) + '%' : 'N/A'} dataClass={awayTeam!.passAccuracy != null ? 'PROXY' : 'MISSING'} compact />
                         <StatBlock label="Press Intensity" value={awayTeam!.pressIntensity != null ? awayTeam!.pressIntensity.toFixed(0) : 'N/A'} dataClass={awayTeam!.pressIntensity != null ? 'PROXY' : 'MISSING'} compact />
-                        <StatBlock label="Form" value={awayTeam!.form || 'N/A'} dataClass={awayTeam!.form ? 'REAL' : 'MISSING'} compact />
+                        <StatBlock label="Form" value={awayTeam!.form || 'N/A'} dataClass={!awayTeam!.form ? 'MISSING' : awayTeam!.statsFreshness === 'STALE' ? 'STALE' : 'REAL'} compact />
                       </div>
                     )
                   })()}
