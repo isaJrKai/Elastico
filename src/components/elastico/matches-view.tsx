@@ -40,14 +40,15 @@ interface FDMatch {
   competitionEmblem: string
   homeTeam: FDTeam
   awayTeam: FDTeam
-  homeScore: number
-  awayScore: number
+  homeScore: number | null
+  awayScore: number | null
   halfTimeHome: number | null
   halfTimeAway: number | null
   winner: string | null
   status: string
   date: string
   matchday: number | null
+  source?: string
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -73,6 +74,7 @@ function statusToApiParam(tab: MatchTab): string | undefined {
 
 function formatMatchDate(dateStr: string): string {
   const d = new Date(dateStr)
+  if (!dateStr || Number.isNaN(d.getTime())) return 'Date unavailable'
   return d.toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   })
@@ -80,6 +82,7 @@ function formatMatchDate(dateStr: string): string {
 
 function formatMatchTime(dateStr: string): string {
   const d = new Date(dateStr)
+  if (!dateStr || Number.isNaN(d.getTime())) return 'Time unavailable'
   return d.toLocaleTimeString('en-US', {
     hour: '2-digit', minute: '2-digit',
   })
@@ -175,20 +178,20 @@ function MatchCard({ match, onClick }: { match: FDMatch; onClick?: () => void })
                   className={cn(
                     'text-2xl font-black tabular-nums',
                     isFinished && match.winner === 'HOME' && 'text-primary',
-                    !isFinished && match.homeScore > match.awayScore && 'text-primary',
+                    !isFinished && match.homeScore !== null && match.awayScore !== null && match.homeScore > match.awayScore && 'text-primary',
                   )}
                 >
-                  {match.homeScore}
+                  {match.homeScore ?? '—'}
                 </span>
                 <span className="text-xs text-muted-foreground">-</span>
                 <span
                   className={cn(
                     'text-2xl font-black tabular-nums',
                     isFinished && match.winner === 'AWAY' && 'text-primary',
-                    !isFinished && match.awayScore > match.homeScore && 'text-primary',
+                    !isFinished && match.homeScore !== null && match.awayScore !== null && match.awayScore > match.homeScore && 'text-primary',
                   )}
                 >
-                  {match.awayScore}
+                  {match.awayScore ?? '—'}
                 </span>
               </div>
             )}
@@ -352,27 +355,71 @@ export default function MatchesView() {
       const statusParam = statusToApiParam(activeTab)
       if (statusParam) params.set('status', statusParam)
 
-      const res = await fetch(`/api/football-data?${params.toString()}`)
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.error || `API returned ${res.status}`)
+      let data: any = null
+      const primaryRes = await fetch(`/api/football-data?${params.toString()}`)
+      if (primaryRes.ok) {
+        data = await primaryRes.json()
       }
 
-      const data = await res.json()
-
-      if (data.success === false) {
-        throw new Error(data.error || 'API reported failure')
+      // football-data.org requires a key. If it is unavailable, empty, or
+      // reports failure, use the provider-first ESPN/database match endpoint.
+      if (!data || data.success === false || !Array.isArray(data.data) || data.data.length === 0) {
+        const fallbackParams = new URLSearchParams({ league: competition, limit: '200' })
+        const fallbackRes = await fetch(`/api/matches?${fallbackParams.toString()}`, { cache: 'no-store' })
+        if (!fallbackRes.ok) {
+          const body = await fallbackRes.json().catch(() => ({}))
+          throw new Error(body.error || `Match providers returned ${fallbackRes.status}`)
+        }
+        const fallbackData = await fallbackRes.json()
+        if (!Array.isArray(fallbackData.matches)) {
+          throw new Error('Match providers returned an invalid response')
+        }
+        const source = typeof fallbackData.source === 'string' ? fallbackData.source : 'unknown'
+        data = {
+          success: true,
+          data: fallbackData.matches,
+          source: source.startsWith('espn') ? 'espn' : source,
+        }
       }
+
+      const responseSource = typeof data.source === 'string' ? data.source : 'unknown'
+      const sourceForMatch = responseSource.startsWith('espn') ? 'espn' : responseSource
 
       const fetched: FDMatch[] = (data.data || []).map((m: any) => {
-        // Normalize status to internal values for client-side filtering
         const statusMap: Record<string, string> = {
           'SCHEDULED': 'upcoming', 'TIMED': 'upcoming', 'IN_PLAY': 'live',
           'PAUSED': 'halftime', 'FINISHED': 'finished', 'POSTPONED': 'postponed',
           'CANCELLED': 'postponed', 'SUSPENDED': 'postponed',
         }
-        return { ...m, status: statusMap[m.status] || m.status }
+        return {
+          id: String(m.id ?? ''),
+          competition: String(m.competition ?? competition),
+          competitionCode: String(m.competitionCode ?? competition),
+          competitionEmblem: String(m.competitionEmblem ?? ''),
+          homeTeam: {
+            id: String(m.homeTeam?.id ?? ''),
+            name: String(m.homeTeam?.name ?? 'Team unavailable'),
+            abbreviation: String(m.homeTeam?.abbreviation ?? m.homeTeam?.code ?? m.homeTeam?.tla ?? ''),
+            logo: String(m.homeTeam?.logo ?? m.homeTeam?.crest ?? ''),
+            color: String(m.homeTeam?.color ?? m.homeTeam?.primaryColor ?? ''),
+          },
+          awayTeam: {
+            id: String(m.awayTeam?.id ?? ''),
+            name: String(m.awayTeam?.name ?? 'Team unavailable'),
+            abbreviation: String(m.awayTeam?.abbreviation ?? m.awayTeam?.code ?? m.awayTeam?.tla ?? ''),
+            logo: String(m.awayTeam?.logo ?? m.awayTeam?.crest ?? ''),
+            color: String(m.awayTeam?.color ?? m.awayTeam?.primaryColor ?? ''),
+          },
+          homeScore: m.homeScore ?? m.score?.fullTime?.home ?? null,
+          awayScore: m.awayScore ?? m.score?.fullTime?.away ?? null,
+          halfTimeHome: m.halfTimeHome ?? m.score?.halfTime?.home ?? null,
+          halfTimeAway: m.halfTimeAway ?? m.score?.halfTime?.away ?? null,
+          winner: m.winner ?? null,
+          status: statusMap[m.status] || m.status || 'unknown',
+          date: String(m.date ?? m.utcDate ?? ''),
+          matchday: m.matchday ?? null,
+          source: m.source || sourceForMatch,
+        }
       })
 
       // Client-side status filter (tab-based)
@@ -395,7 +442,7 @@ export default function MatchesView() {
       }
 
       setMatches(filtered)
-      setDataSource(typeof data.source === 'string' ? data.source : 'football-data.org')
+      setDataSource(responseSource === 'espn' ? 'ESPN' : responseSource)
       setViewState(filtered.length > 0 ? 'success' : 'empty')
       setLastRefresh(new Date())
     } catch (err) {
@@ -431,10 +478,18 @@ export default function MatchesView() {
   ).length
 
   const handleMatchClick = useCallback(
-    (matchId: string) => {
-      // Preserve source-qualified IDs so Match Detail uses the correct provider.
-      // ESPN IDs must not be rewritten as football-data.org IDs.
-      selectMatch(matchId.startsWith('fd:') || matchId.startsWith('espn:') ? matchId : `fd:${matchId}`)
+    (match: FDMatch) => {
+      // Preserve provider identity: ESPN and football-data IDs use different
+      // match-detail lookup paths; database IDs remain unprefixed.
+      if (match.id.startsWith('fd:') || match.id.startsWith('espn:')) {
+        selectMatch(match.id)
+      } else if (match.source === 'espn') {
+        selectMatch(`espn:${match.id}`)
+      } else if (match.source === 'football-data.org') {
+        selectMatch(`fd:${match.id}`)
+      } else {
+        selectMatch(match.id)
+      }
     },
     [selectMatch],
   )
@@ -492,7 +547,7 @@ export default function MatchesView() {
             >
               <MatchCard
                 match={match}
-                onClick={() => handleMatchClick(match.id)}
+                onClick={() => handleMatchClick(match)}
               />
             </div>
           ))}
