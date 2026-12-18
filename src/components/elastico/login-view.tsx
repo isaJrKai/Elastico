@@ -11,7 +11,6 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -41,7 +40,6 @@ export default function LoginView() {
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState('')
-  const [rememberMe, setRememberMe] = useState(false)
 
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
@@ -181,10 +179,6 @@ export default function LoginView() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <Checkbox id="remember" checked={rememberMe} onCheckedChange={(v) => setRememberMe(v === true)} className="border-border data-[state=checked]:bg-primary data-[state=checked]:border-primary" />
-                    <Label htmlFor="remember" className="text-xs text-muted-foreground cursor-pointer">Remember me</Label>
-                  </div>
 
                   <Button type="submit" disabled={loginLoading || !loginEmail || !loginPassword} className="h-10 w-full bg-primary text-sm font-semibold text-primary-foreground rounded-lg transition-colors hover:bg-primary/90 disabled:opacity-50">
                     {loginLoading ? <><Loader2 className="size-4 animate-spin" />Signing in...</> : <>Sign in<ChevronRight className="size-4" /></>}
