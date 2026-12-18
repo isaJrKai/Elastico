@@ -60,13 +60,13 @@ export function validatePassword(password: string): PasswordStrength {
     return { score: 0, label: 'Empty', isStrong: false, feedback: ['Password is required'] }
   }
 
-  if (password.length < 6) {
-    feedback.push('At least 6 characters')
+  if (password.length < 12) {
+    feedback.push('At least 12 characters')
   } else {
     score++
   }
 
-  if (password.length >= 10) score++
+  if (password.length >= 12) score++
 
   if (/[A-Z]/.test(password)) {
     score++
@@ -90,12 +90,14 @@ export function validatePassword(password: string): PasswordStrength {
     score = 4
   }
 
+  if (password.length < 12) score = Math.min(score, 2)
+
   const labels = ['Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong']
 
   return {
     score: Math.min(score, 4),
     label: labels[Math.min(score, 4)],
-    isStrong: score >= 3,
+    isStrong: password.length >= 12 && score >= 3,
     feedback,
   }
 }
