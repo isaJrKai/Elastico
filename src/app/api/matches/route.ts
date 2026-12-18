@@ -1,3 +1,4 @@
+import { normalizeMatchScores } from '@/lib/match-data'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { fetchAllLiveScores, fetchLeagueScores, mapStatus } from '@/lib/football-data'
@@ -141,8 +142,8 @@ export async function GET(req: NextRequest) {
           logo: m.awayTeam.logo,
           primaryColor: m.awayTeam.primaryColor,
         },
-        homeScore: m.homeScore,
-        awayScore: m.awayScore,
+        homeScore: normalizeMatchScores(m.homeScore, m.awayScore, m.status).home,
+        awayScore: normalizeMatchScores(m.homeScore, m.awayScore, m.status).away,
         halfTimeHome: m.halfTimeHome,
         halfTimeAway: m.halfTimeAway,
         status: m.status,
