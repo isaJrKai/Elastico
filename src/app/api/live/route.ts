@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
       case 'standings': {
         const nowLive = new Date()
         const liveSeason = String(nowLive.getMonth() >= 6 ? nowLive.getFullYear() : nowLive.getFullYear() - 1)
-        const snapshot = await getStandingsSnapshot(league, liveSeason)
+        const snapshot = await getStandingsSnapshot(league || 'PL', liveSeason)
         const { cacheControl, standings, ...metadata } = snapshot
         return NextResponse.json({
           ...metadata,
