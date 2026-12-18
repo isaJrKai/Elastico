@@ -295,7 +295,7 @@ export function normalizeASFixture(f: ASFixture) {
     awayScore: scores.away,
     halfTimeHome: f.score?.halftime?.home ?? null,
     halfTimeAway: f.score?.halftime?.away ?? null,
-    winner: f.teams?.home?.winner === true ? 'home' : f.teams?.away?.winner === true ? 'away' : status === 'finished' ? 'draw' : null,
+    winner: f.teams?.home?.winner === true ? 'home' : f.teams?.away?.winner === true ? 'away' : status === 'finished' && scores.home != null && scores.away != null && scores.home === scores.away ? 'draw' : null,
     status,
     date: f.date,
     minute: f.status?.elapsed ?? undefined,
