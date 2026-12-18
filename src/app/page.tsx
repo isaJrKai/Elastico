@@ -88,13 +88,8 @@ export default function Home() {
     }
   }, [])
 
-  // Trigger initial data sync (populates DB from ESPN/API-Sports)
-  // Note: sync endpoint requires authentication in production
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetch('/api/sync', { method: 'POST' }).catch(() => {})
-    }
-  }, [isAuthenticated])
+  // Production synchronization is handled by scheduled tasks.
+  // Manual sync is an explicit administrator action, not a login side effect.
 
   // Fetch ESPN live scores immediately (no auth needed)
   useEffect(() => {
