@@ -39,7 +39,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -68,7 +67,7 @@ interface HealingEvent {
 interface FileIntegrity {
   file: string
   hash: string
-  status: 'INTACT' | 'MODIFIED' | 'MISSING'
+  status: 'SNAPSHOT'
   lastChecked: string
 }
 
@@ -87,7 +86,8 @@ interface ForecastResult {
 
 function statusColor(status: string) {
   if (status === 'PASS' || status === 'HEALED' || status === 'INTACT' || status === 'HEALTHY' || status === 'ONLINE' || status === 'STABLE' || status === 'ok') return '#00e676'
-  if (status === 'WARNING' || status === 'DRIFT_DETECTED' || status === 'QUARANTINED' || status === 'MODIFIED' || status === 'DEGRADED' || status === 'UNSTABLE' || status === 'warning') return '#eab308'
+  if (status === 'WARNING' || status === 'DRIFT_DETECTED' || status === 'QUARANTINED' || status === 'MODIFIED' || status === 'DEGRADED' || status === 'UNSTABLE' || status === 'warning' || status === 'FLATLINE_DETECTED') return '#eab308'
+  if (status === 'UNVERIFIED' || status === 'INSUFFICIENT_DATA' || status === 'NO_FLATLINE' || status === 'SNAPSHOT') return '#64748b'
   return '#ef4444'
 }
 
@@ -493,8 +493,8 @@ function AdminSystemMonitor() {
   const [globalLoading, setGlobalLoading] = useState(false)
 
   // ── Tab 1: Audit Core ────────────────────────────────────────────────────
-  const [scraperStatus, setScraperStatus] = useState<'HEALTHY' | 'DEGRADED' | 'DOWN'>('HEALTHY')
-  const [driftStatus, setDriftStatus] = useState<'HEALTHY' | 'DRIFT_DETECTED' | 'DEGRADED'>('DEGRADED')
+  const [scraperStatus, setScraperStatus] = useState<'UNVERIFIED' | 'NO_FLATLINE' | 'FLATLINE_DETECTED'>('UNVERIFIED')
+  const [driftStatus, setDriftStatus] = useState<'UNVERIFIED' | 'STABLE' | 'DRIFT_DETECTED' | 'INSUFFICIENT_DATA'>('UNVERIFIED')
   const [clvEdge, setClvEdge] = useState<number | null>(null)
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
   const [auditLoading, setAuditLoading] = useState<string | null>(null)
@@ -551,11 +551,13 @@ function AdminSystemMonitor() {
       const result = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(result.error || `Audit request failed (${res.status})`)
 
-      if (type === 'scraper') setScraperStatus(result.passed ? 'HEALTHY' : 'DEGRADED')
+      if (type === 'scraper') setScraperStatus(result.passed ? 'NO_FLATLINE' : 'FLATLINE_DETECTED')
       if (type === 'drift') {
-        setDriftStatus(result.status === 'DRIFT_DETECTED'
-          ? 'DRIFT_DETECTED'
-          : result.status === 'STABLE' ? 'HEALTHY' : 'DEGRADED')
+        setDriftStatus(
+          result.status === 'DRIFT_DETECTED'
+            ? 'DRIFT_DETECTED'
+            : result.status === 'STABLE' ? 'STABLE' : 'INSUFFICIENT_DATA',
+        )
       }
       if (type === 'convergence') {
         setClvEdge(result.count > 0 && Number.isFinite(result.meanClvEdge) ? result.meanClvEdge * 100 : null)
@@ -596,48 +598,52 @@ function AdminSystemMonitor() {
 
 
   // ── Tab 3: SAIM Security ────────────────────────────────────────────────
-  const [integrityScore, setIntegrityScore] = useState<number | null>(null)
   const [fileIntegrity, setFileIntegrity] = useState<FileIntegrity[]>([])
+  const [integritySnapshotAt, setIntegritySnapshotAt] = useState<string | null>(null)
   const [integrityLoading, setIntegrityLoading] = useState(false)
-  const [autoDestruct, setAutoDestruct] = useState(false)
   const [securityLogs, setSecurityLogs] = useState<{ id: string; time: string; event: string; severity: 'info' | 'warning' | 'critical' }[]>([])
 
   const runIntegrityCheck = async () => {
     setIntegrityLoading(true)
     try {
-      // The 'audit' action hashes all critical files server-side — no payload needed
       const token = localStorage.getItem('elastico_token')
       const res = await fetch('/api/system/saim-security', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ action: 'audit' }),
       })
-      if (res.ok) {
-        const data = await res.json()
-        setSecurityLogs(prev => [{
-          id: String(Date.now()),
-          time: new Date().toISOString().replace('T', ' ').slice(0, 19),
-          event: `Audit complete: ${data.fileCount ?? 0} files hashed at ${data.timestamp ?? 'unknown'}`,
-          severity: 'info' as const,
-        }, ...prev])
-      } else {
-        setSecurityLogs(prev => [{
-          id: String(Date.now()),
-          time: new Date().toISOString().replace('T', ' ').slice(0, 19),
-          event: 'Integrity audit failed — service returned an error',
-          severity: 'warning' as const,
-        }, ...prev])
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.success !== true || !Array.isArray(data.files)) {
+        throw new Error(data.error || 'Hash inventory could not be captured')
       }
-    } catch (err) {
-      console.error('[SystemMonitor] Integrity check failed:', err)
+      const capturedAt = typeof data.timestamp === 'string' ? data.timestamp : new Date().toISOString()
+      const snapshot = data.files
+        .filter((entry: any) => typeof entry?.path === 'string' && typeof entry?.hash === 'string')
+        .map((entry: any) => ({
+          file: entry.path,
+          hash: entry.hash,
+          status: 'SNAPSHOT' as const,
+          lastChecked: capturedAt,
+        }))
+      setFileIntegrity(snapshot)
+      setIntegritySnapshotAt(capturedAt)
       setSecurityLogs(prev => [{
         id: String(Date.now()),
         time: new Date().toISOString().replace('T', ' ').slice(0, 19),
-        event: 'Integrity audit failed — could not reach SAIM service',
+        event: `SHA-256 inventory captured: ${snapshot.length} files. No trusted baseline comparison was performed.`,
+        severity: 'info' as const,
+      }, ...prev])
+    } catch (err) {
+      console.error('[SystemMonitor] Hash inventory failed:', err)
+      setSecurityLogs(prev => [{
+        id: String(Date.now()),
+        time: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        event: err instanceof Error ? `Hash inventory failed: ${err.message}` : 'Hash inventory failed — service unavailable',
         severity: 'warning' as const,
       }, ...prev])
+    } finally {
+      setIntegrityLoading(false)
     }
-    setIntegrityLoading(false)
   }
 
   // ── Tab 4: TimesFM ──────────────────────────────────────────────────────
@@ -788,7 +794,7 @@ function AdminSystemMonitor() {
               <Card className="rounded-lg border border-border bg-card">
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Scraper Fidelity</CardTitle>
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Result Feed Sanity</CardTitle>
                     <Radio className="size-4 text-muted-foreground" />
                   </div>
                 </CardHeader>
@@ -803,7 +809,10 @@ function AdminSystemMonitor() {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Last check: {auditLogs[0]?.timestamp?.slice(11, 19) || 'N/A'}
+                    Last check: {auditLogs.find(log => log.type === 'scraper')?.timestamp?.slice(11, 19) || 'N/A'}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground/70">
+                    Checks repeated home-score values only; it does not verify provider authenticity or complete feed accuracy.
                   </p>
                   <Button
                     size="sm" variant="outline" className="w-full gap-2"
@@ -839,7 +848,7 @@ function AdminSystemMonitor() {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Drift detection available · Run audit to check
+                    Compares the mean of two chronological halves; it is a basic threshold check, not a full drift analysis.
                   </p>
                   <Button
                     size="sm" variant="outline" className="w-full gap-2"
@@ -1119,23 +1128,15 @@ function AdminSystemMonitor() {
           <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-4">
             <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.05 }}>
               <Card className="rounded-lg border border-border bg-card">
-                <CardContent className="flex flex-col items-center py-6 px-8">
-                  {integrityScore != null ? (
-                    <CircGauge
-                      value={integrityScore}
-                      max={100}
-                      size={140}
-                      label="Integrity Score"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center py-8 gap-2">
-                      <Fingerprint className="size-10 text-muted-foreground/40" />
-                      <span className="text-xs text-muted-foreground">No integrity data yet</span>
-                      <span className="text-[10px] text-muted-foreground">Run a check to populate</span>
-                    </div>
-                  )}
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {integrityScore == null ? 'Awaiting first scan' : integrityScore >= 90 ? 'Excellent' : integrityScore >= 70 ? 'Good' : 'Needs Attention'}
+                <CardContent className="flex flex-col items-center justify-center py-6 px-8 text-center gap-2">
+                  <Fingerprint className="size-9 text-muted-foreground/50" />
+                  <span className="text-2xl font-semibold tabular-nums">{fileIntegrity.length}</span>
+                  <span className="text-xs text-muted-foreground">Files in latest SHA-256 inventory</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {integritySnapshotAt ? `Captured ${new Date(integritySnapshotAt).toLocaleString()}` : 'No inventory captured'}
+                  </span>
+                  <p className="max-w-xs text-[10px] text-muted-foreground/70">
+                    A hash inventory records the current deployment. Without a separately trusted baseline, it cannot establish whether files are intact or modified.
                   </p>
                 </CardContent>
               </Card>
@@ -1143,24 +1144,15 @@ function AdminSystemMonitor() {
 
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Auto-Destruct Toggle */}
                 <Card className="rounded-lg border border-border bg-card">
-                  <CardContent className="py-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="size-4 text-red-400" />
-                        <span className="text-sm font-medium">Auto-Destruct Mode</span>
-                      </div>
-                      <Switch
-                        checked={autoDestruct}
-                        onCheckedChange={setAutoDestruct}
-                        className="data-[state=checked]:bg-red-500"
-                      />
+                  <CardContent className="py-4 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="size-4 text-muted-foreground" />
+                      <span className="text-sm font-medium">Automated Containment</span>
+                      <Badge variant="outline" className="ml-auto text-[10px]">NOT IMPLEMENTED</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {autoDestruct
-                        ? '⚠️ ACTIVE — System will self-destruct on critical breach'
-                        : 'Disabled — System runs in monitoring mode only'}
+                      No automatic isolation or shutdown action is connected. ELASTICO remains in monitoring mode; this panel does not trigger destructive actions.
                     </p>
                   </CardContent>
                 </Card>
@@ -1196,8 +1188,8 @@ function AdminSystemMonitor() {
                 <Card className="rounded-lg border border-border bg-card sm:col-span-2">
                   <CardContent className="py-4 flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-medium">Run Full Integrity Check</p>
-                      <p className="text-xs text-muted-foreground">Audits all monitored files, verifies SHA-256 hashes</p>
+                      <p className="text-sm font-medium">Capture SHA-256 Inventory</p>
+                      <p className="text-xs text-muted-foreground">Records hashes for this deployment; does not compare them with a trusted baseline.</p>
                     </div>
                     <Button
                       size="sm" className="gap-2 shrink-0"
@@ -1205,7 +1197,7 @@ function AdminSystemMonitor() {
                       disabled={integrityLoading}
                     >
                       {integrityLoading ? <RefreshCw className="size-3.5 animate-spin" /> : <Fingerprint className="size-3.5" />}
-                      {integrityLoading ? 'Scanning...' : 'Run Integrity Check'}
+                      {integrityLoading ? 'Capturing...' : 'Capture Inventory'}
                     </Button>
                   </CardContent>
                 </Card>
@@ -1213,14 +1205,14 @@ function AdminSystemMonitor() {
             </motion.div>
           </div>
 
-          {/* File Integrity Grid */}
+          {/* Current deployment hash inventory */}
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
             <Card className="rounded-lg border border-border bg-card">
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-medium">File Integrity Grid</CardTitle>
+                  <CardTitle className="text-sm font-medium">Current SHA-256 Inventory</CardTitle>
                   <Badge variant="outline" className="text-xs">
-                    {fileIntegrity.filter(f => f.status === 'INTACT').length}/{fileIntegrity.length} INTACT
+                    {fileIntegrity.length} FILES SNAPSHOTTED
                   </Badge>
                 </div>
               </CardHeader>
@@ -1231,11 +1223,17 @@ function AdminSystemMonitor() {
                       <TableHead>File</TableHead>
                       <TableHead className="hidden sm:table-cell">SHA-256 Hash</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead className="hidden md:table-cell">Last Checked</TableHead>
+                      <TableHead className="hidden md:table-cell">Captured At</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {fileIntegrity.map((f, i) => (
+                    {fileIntegrity.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                          No hash inventory captured yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : fileIntegrity.map((f, i) => (
                       <TableRow key={i}>
                         <TableCell>
                           <code className="text-xs font-mono">{f.file.split('/').pop()}</code>
@@ -1247,7 +1245,7 @@ function AdminSystemMonitor() {
                           <code className="text-[10px] text-muted-foreground font-mono">{f.hash}</code>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className={statusBgClass(f.status)}>{f.status}</Badge>
+                          <Badge variant="outline" className={statusBgClass(f.status)}>SNAPSHOT</Badge>
                         </TableCell>
                         <TableCell className="hidden md:table-cell text-xs text-muted-foreground font-mono">
                           {f.lastChecked}
