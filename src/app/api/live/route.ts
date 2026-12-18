@@ -2,14 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import {
   fetchAllLiveScores, fetchLeagueScores, fetchDateScores,
-  fetchStandings, fetchLeagueNews, fetchLeagueLeaders,
+  fetchLeagueNews, fetchLeagueLeaders,
   fetchInjuries, fetchMatchOdds, fetchWinProbability, fetchPlayByPlay,
   fetchTeams, fetchTeamRoster,
   mapStatus, ESPN_LEAGUES,
 } from '@/lib/football-data'
-import { fetchStandings as fetchFDStandings, fetchTodaysMatches, normalizeFDMatch } from '@/lib/football-data-org'
+import { fetchTodaysMatches, normalizeFDMatch } from '@/lib/football-data-org'
 
 import { rateLimit } from '@/lib/rate-limit'
+import { getStandingsSnapshot } from '@/lib/standings-service'
 export const dynamic = 'force-dynamic'
 
 /**
@@ -37,51 +38,16 @@ export async function GET(request: NextRequest) {
       }
 
       case 'standings': {
-        if (!league) return NextResponse.json({ error: 'league required' }, { status: 400 })
         const nowLive = new Date()
         const liveSeason = String(nowLive.getMonth() >= 6 ? nowLive.getFullYear() : nowLive.getFullYear() - 1)
-        // 1. Try DB first — normalize to canonical shape {team, code, logo}
-        const dbStandings = await db.standingEntry.findMany({
-          where: { competitionCode: league, season: liveSeason },
-          orderBy: { rank: 'asc' },
-        })
-        if (dbStandings.length > 0 && dbStandings[0].rank > 0) {
-          return NextResponse.json({
-            success: true, league, source: 'database', count: dbStandings.length,
-            data: dbStandings.map(s => ({
-              rank: s.rank,
-              team: s.teamName,
-              code: s.teamCode || '',
-              logo: s.teamLogo || '',
-              played: s.played, wins: s.wins, draws: s.draws, losses: s.losses,
-              goalsFor: s.goalsFor, goalsAgainst: s.goalsAgainst,
-              goalDiff: s.goalDiff, points: s.points, form: s.form || '',
-            })),
-          })
-        }
-        // 2. Fallback to football-data.org (requires FOOTBALL_DATA_API_KEY)
-        if (process.env.FOOTBALL_DATA_API_KEY) {
-          try {
-            const fdStandings = await fetchFDStandings(league)
-            if (fdStandings.length > 0) {
-              const totalTable = fdStandings[0]?.table || []
-              return NextResponse.json({
-                success: true, league, source: 'football-data.org', count: totalTable.length,
-                data: totalTable.map(t => ({
-                  rank: t.position, team: t.team.name, code: t.team.tla,
-                  logo: t.team.crest, played: t.playedGames, wins: t.won, draws: t.draw,
-                  losses: t.lost, goalsFor: t.goalsFor, goalsAgainst: t.goalsAgainst,
-                  goalDiff: t.goalDifference, points: t.points, form: t.form || '',
-                })),
-              })
-            }
-          } catch (err) {
-            console.warn('[Live/Standings] football-data.org failed:', err)
-          }
-        }
-        // 3. Fallback to ESPN
-        const standings = await fetchStandings(league)
-        return NextResponse.json({ success: true, league, source: 'espn', count: standings.length, data: standings })
+        const snapshot = await getStandingsSnapshot(league || 'PL', liveSeason)
+        const { cacheControl, standings, ...metadata } = snapshot
+        return NextResponse.json({
+          ...metadata,
+          league,
+          count: standings.length,
+          data: standings,
+        }, { headers: { 'Cache-Control': cacheControl } })
       }
 
       case 'news': {
