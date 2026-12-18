@@ -100,7 +100,8 @@ export default function TournamentView() {
     return sorted[0]
   }, [standings])
   const totalGoals = standings.reduce((s, t) => s + t.goalsFor, 0)
-  const avgGoals = totalTeams > 0 ? (totalGoals / Math.max(standings.reduce((s, t) => s + t.played, 0), 1) * 2).toFixed(2) : '0.00'
+  const totalPlayed = standings.reduce((s, t) => s + t.played, 0)
+  const avgGoals = totalPlayed > 0 ? (totalGoals / totalPlayed * 2).toFixed(2) : '0.00'
 
   const renderForm = (form: string) => {
     if (!form) return <span className="text-muted-foreground">—</span>
