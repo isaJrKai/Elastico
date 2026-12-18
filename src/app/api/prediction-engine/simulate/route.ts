@@ -72,6 +72,10 @@ export async function POST(request: NextRequest) {
       maxBankrollRisk: adminOverrides.maxBankrollRisk ?? savedConfig.maxBankrollRisk ?? DEFAULT_CONFIG.maxBankrollRisk,
     }
 
+    const calibrationStatus = input.historicalResiduals && input.historicalResiduals.home.length >= 20 && input.historicalResiduals.away.length >= 20
+      ? 'residual-history-available-not-independently-validated'
+      : 'default-parameters-no-sufficient-residual-history'
+
     if (mode === 'simulation-only') {
       const result = runStochasticSimulation(input, fullConfig)
       return NextResponse.json({
@@ -80,7 +84,10 @@ export async function POST(request: NextRequest) {
         data: result,
         config: fullConfig,
         engineInfo: {
-          model: 'ELASTICO Merton Jump-Diffusion v3.0',
+          model: 'ELASTICO Stochastic Scenario Engine v3.0',
+          trainingStatus: 'not-trained; simulation uses manually supplied match inputs',
+          calibrationStatus,
+          validationStatus: 'not-yet-independently-validated',
           simulationRuns: fullConfig.simulationRuns,
           garchEnabled: fullConfig.garchEnabled,
           jumpDiffusionEnabled: fullConfig.jumpDiffusionEnabled,
@@ -123,7 +130,9 @@ export async function GET() {
   return NextResponse.json({
     engine: 'ELASTICO Stochastic Prediction Engine',
     version: '3.0',
-    status: 'operational',
+    status: 'available',
+    trainingStatus: 'not-trained; simulation uses manually supplied match inputs',
+    validationStatus: 'not-yet-independently-validated',
     capabilities: [
       'Merton Jump-Diffusion Simulation',
       'GARCH(1,1) Volatility Calibration',
