@@ -321,15 +321,21 @@ async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
   resolved: number
   unresolved: number
   updated: number
+  failed: number
 }> {
-  const result = { resolved: 0, unresolved: 0, updated: 0 }
+  const result = { resolved: 0, unresolved: 0, updated: 0, failed: 0 }
 
   const selectedLeagues = onlyLeague ? UNDERSTAT_LEAGUES.filter(code => code === onlyLeague) : UNDERSTAT_LEAGUES
   for (const leagueCode of selectedLeagues) {
     checkTimeout()
     try {
       const understatTeams = await fetchUnderstatLeagueTeams(leagueCode, parseInt(UNDERSTAT_SEASON))
-      if (understatTeams.length === 0) continue
+      if (understatTeams.length === 0) {
+        // Empty data can mean an upstream block/HTML response, not a successful sync.
+        result.failed++
+        console.warn(`[SYNC/Understat] No team data returned for ${leagueCode}; existing analytics were left unchanged.`)
+        continue
+      }
 
       const { resolved, unresolved } = await resolveUnderstatTeams(
         db, understatTeams.map(t => ({ id: t.id, title: t.title, team_name: t.team_name || t.title })), leagueCode, UNDERSTAT_SEASON,
@@ -415,7 +421,9 @@ async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
           result.updated++
           console.log(`[SYNC/Understat] ${r.matchedDbTeamName}: xG/g=${xgPerGame}, xGA/g=${xgaPerGame} (${xgData.matchesPlayed} matches, ${r.confidence})`)
         } catch (err) {
-          console.warn(`[SYNC/Understat] Failed to upsert for ${r.matchedDbTeamName}:`, err)
+          if (err instanceof Error && err.message.includes('timeout')) throw err
+          result.failed++
+          console.warn(`[SYNC/Understat] Failed to update ${r.matchedDbTeamName}:`, err)
         }
       }
 
@@ -436,8 +444,15 @@ async function syncUnderstatAnalytics(onlyLeague?: string): Promise<{
     }
   }
 
-  await logSync('understat', 'team_analytics', 'success',
-    result.resolved + result.unresolved, result.resolved, result.updated)
+  await logSync(
+    'understat',
+    'team_analytics',
+    result.failed ? 'partial' : 'success',
+    result.resolved + result.unresolved + result.failed,
+    result.resolved,
+    result.updated,
+    result.failed ? `${result.failed} league/team fetches returned no usable data` : undefined,
+  )
 
   return result
 }
@@ -938,7 +953,16 @@ export async function runSyncTask(req: NextRequest, requestedTask = 'fixtures') 
         const result = await syncUnderstatAnalytics(league)
         summary.source = 'understat'
         summary.syncs.understat = { source: 'understat', league, ...result }
-        await logSync('understat', `team_analytics_${league}`, 'success', result.resolved + result.unresolved, result.updated, 0)
+        await logSync(
+          'understat',
+          `team_analytics_${league}`,
+          result.failed ? 'partial' : 'success',
+          result.resolved + result.unresolved + result.failed,
+          result.updated,
+          0,
+          result.failed ? `${result.failed} league/team fetches returned no usable data` : undefined,
+        )
+        if (result.failed) summary.success = false
       } else if (task === 'odds') {
         if (!process.env.THE_ODDS_API_KEY) {
           summary.syncs.odds = { source: 'not-configured', status: 'skipped' }
