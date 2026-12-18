@@ -681,13 +681,11 @@ export default function DashboardView() {
         }
       } catch { /* continue to fallback */ }
       try {
-        // 2. ESPN via /api/live (no API key needed)
-        const r2 = await fetch('/api/live')
+        // 2. Provider-first match feed: current ESPN data, then stored/provider fallbacks.
+        const r2 = await fetch('/api/matches?league=PL&limit=100', { cache: 'no-store' })
         if (r2.ok) {
           const d2 = await r2.json()
-          const items = (d2.matches || []).filter(
-            (m: any) => m.status === 'upcoming' || m.status === 'STATUS_SCHEDULED'
-          )
+          const items = (d2.matches || []).filter((m: any) => m.status === 'upcoming')
           if (items.length > 0 && !cancelled) { setFdMatches(items); setFdLoading(false); return }
         }
       } catch { /* ignore */ }
