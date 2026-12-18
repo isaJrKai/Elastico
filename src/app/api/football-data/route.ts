@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { rateLimit } from '@/lib/rate-limit'
+import { fetchLeagueScores, mapStatus } from '@/lib/football-data'
 import {
   fetchStandings, fetchMatches, fetchTodaysMatches, fetchScorers,
   fetchCompetitions, fetchMatchesWithOdds, normalizeFDMatch,
@@ -196,6 +197,46 @@ export async function GET(request: NextRequest) {
     const competition = searchParams.get('competition') || 'PL'
     const refresh = searchParams.get('refresh') === 'true'
     const season = getFdSeason()
+
+    if (!process.env.FOOTBALL_DATA_API_KEY && action === 'matches') {
+      // Keep the Matches screen usable without an optional football-data.org key.
+      // ESPN's public scoreboard is an existing provider fallback elsewhere in ELASTICO.
+      const scoreboard = await fetchLeagueScores(competition)
+      const data = scoreboard.map(match => ({
+        id: `espn:${match.id}`,
+        competition: match.competition,
+        competitionCode: competition,
+        competitionEmblem: '',
+        homeTeam: {
+          id: match.homeTeam.id,
+          name: match.homeTeam.name,
+          abbreviation: match.homeTeam.abbreviation,
+          logo: match.homeTeam.logo,
+          color: match.homeTeam.color,
+        },
+        awayTeam: {
+          id: match.awayTeam.id,
+          name: match.awayTeam.name,
+          abbreviation: match.awayTeam.abbreviation,
+          logo: match.awayTeam.logo,
+          color: match.awayTeam.color,
+        },
+        homeScore: match.homeScore,
+        awayScore: match.awayScore,
+        halfTimeHome: null,
+        halfTimeAway: null,
+        winner: mapStatus(match.status) === 'finished'
+          ? match.homeScore > match.awayScore ? 'HOME' : match.awayScore > match.homeScore ? 'AWAY' : 'DRAW'
+          : null,
+        status: mapStatus(match.status),
+        date: match.date,
+        matchday: null,
+      }))
+      return NextResponse.json(
+        { success: true, action, competition, source: 'espn', data, fetchedAt: new Date().toISOString() },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
 
     if (!process.env.FOOTBALL_DATA_API_KEY) {
       return NextResponse.json({
