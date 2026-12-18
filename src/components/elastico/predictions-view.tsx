@@ -72,8 +72,6 @@ interface ComputePrediction {
   awayScore: number | null
   status: string
   date: string
-  ensemble: { homeWin: number; draw: number; awayWin: number }
-  elo: { home: number; draw: number; away: number; expHome: string; expAway: string }
   poisson: { home: number; draw: number; away: number; over25: number; btts: number }
   dixonColes: { home: number; draw: number; away: number }
   overUnder25: number
@@ -82,6 +80,25 @@ interface ComputePrediction {
   expectedGoals: { home: string; away: string; total: string }
   confidence?: number
   volatility?: number
+  modelStatus: string
+  dataQuality: string
+  dataQualityDetails: {
+    homeTeamHistoryAvailable: boolean
+    awayTeamHistoryAvailable: boolean
+    homeRatingSource: string
+    awayRatingSource: string
+    homeMatchesObserved: number
+    awayMatchesObserved: number
+    homeLastSyncedAt: string
+    awayLastSyncedAt: string
+  }
+}
+
+interface SkippedComputeMatch {
+  matchId: string
+  homeTeam: string
+  awayTeam: string
+  reason: string
 }
 
 type ComputeState = 'idle' | 'loading' | 'error' | 'success'
@@ -113,6 +130,10 @@ export default function PredictionsView() {
   const [computePredictions, setComputePredictions] = useState<ComputePrediction[]>([])
   const [computeState, setComputeState] = useState<ComputeState>('idle')
   const [computeError, setComputeError] = useState('')
+  const [computeSource, setComputeSource] = useState<string | null>(null)
+  const [computeModelStatus, setComputeModelStatus] = useState<string | null>(null)
+  const [skippedComputeMatches, setSkippedComputeMatches] = useState<SkippedComputeMatch[]>([])
+  const [invalidComputeFixtureCount, setInvalidComputeFixtureCount] = useState(0)
 
   const fetchComputePredictions = useCallback(async () => {
     setComputeState('loading')
@@ -128,10 +149,19 @@ export default function PredictionsView() {
         throw new Error(body.error || `Prediction engine returned ${res.status}`)
       }
       const data = await res.json()
-      setComputePredictions(data.predictions || [])
+      setComputePredictions(Array.isArray(data.predictions) ? data.predictions : [])
+      setComputeSource(typeof data.source === 'string' ? data.source : null)
+      setComputeModelStatus(typeof data.modelStatus === 'string' ? data.modelStatus : null)
+      setSkippedComputeMatches(Array.isArray(data.skippedMatches) ? data.skippedMatches : [])
+      setInvalidComputeFixtureCount(Number.isFinite(data.invalidFixtureCount) ? data.invalidFixtureCount : 0)
       setComputeState('success')
     } catch (err) {
       setComputeError(err instanceof Error ? err.message : 'Failed to compute predictions.')
+      setComputePredictions([])
+      setComputeSource(null)
+      setComputeModelStatus(null)
+      setSkippedComputeMatches([])
+      setInvalidComputeFixtureCount(0)
       setComputeState('error')
     }
   }, [token])
@@ -481,7 +511,7 @@ export default function PredictionsView() {
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Zap className="size-4 text-cyan-400" />
                 Model Predictions
-                <Badge variant="outline" className="text-[9px] border-cyan-500/30 text-cyan-400">Model Ensemble</Badge>
+                <Badge variant="outline" className="text-[9px] border-amber-500/30 text-amber-400">Unvalidated baseline</Badge>
               </CardTitle>
               <Button
                 variant="ghost" size="sm" className="h-7 gap-1 text-xs text-muted-foreground"
@@ -492,10 +522,19 @@ export default function PredictionsView() {
                 Refresh
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">
-              ELO + Poisson + Dixon-Coles. Data source: ESPN live scores.
-              Stochastic model available in the Prediction Engine view with real odds inputs.
-            </p>
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">
+                Experimental goal-rate Poisson baseline using recent sourced team records. It is not calibrated or independently validated; displayed percentages are exploratory estimates, not calibrated probabilities.
+              </p>
+              <p className="text-[10px] text-muted-foreground/70">
+                Fixture feed: {computeSource || 'not available'} · Model status: {computeModelStatus || 'not reported'}
+              </p>
+              {(skippedComputeMatches.length > 0 || invalidComputeFixtureCount > 0) && (
+                <p className="text-[10px] text-muted-foreground/70">
+                  Withheld: {skippedComputeMatches.length} fixture{skippedComputeMatches.length === 1 ? '' : 's'} without recent sourced team history; {invalidComputeFixtureCount} incomplete provider record{invalidComputeFixtureCount === 1 ? '' : 's'}.
+                </p>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
             {computeState === 'loading' && (
@@ -521,8 +560,12 @@ export default function PredictionsView() {
             {computeState === 'success' && computePredictions.length === 0 && (
               <div className="flex flex-col items-center justify-center py-6 gap-2">
                 <Target className="size-8 text-muted-foreground/30" />
-                <p className="text-sm text-muted-foreground">No matches available for prediction right now.</p>
-                <p className="text-[11px] text-muted-foreground">Predictions appear when ESPN provides upcoming or live fixtures.</p>
+                <p className="text-sm text-muted-foreground">No eligible matches for the current baseline.</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {skippedComputeMatches.length > 0
+                    ? `${skippedComputeMatches.length} fixture(s) were withheld because recent sourced team history was unavailable.`
+                    : 'Predictions appear when a supported provider supplies complete fixtures and recent team records.'}
+                </p>
               </div>
             )}
             {computeState === 'success' && computePredictions.length > 0 && (
@@ -531,11 +574,11 @@ export default function PredictionsView() {
                   <TableHeader>
                     <TableRow className="border-border/30 hover:bg-transparent">
                       <TableHead className="text-[10px]">Match</TableHead>
-                      <TableHead className="text-[10px] text-center">Home</TableHead>
-                      <TableHead className="text-[10px] text-center">Draw</TableHead>
-                      <TableHead className="text-[10px] text-center">Away</TableHead>
+                      <TableHead className="text-[10px] text-center">Home %</TableHead>
+                      <TableHead className="text-[10px] text-center">Draw %</TableHead>
+                      <TableHead className="text-[10px] text-center">Away %</TableHead>
                       <TableHead className="text-[10px] text-center hidden sm:table-cell">Score</TableHead>
-                      <TableHead className="text-[10px] text-center hidden md:table-cell">xG</TableHead>
+                      <TableHead className="text-[10px] text-center hidden md:table-cell">Exp. goals</TableHead>
                       <TableHead className="text-[10px] text-center hidden lg:table-cell">O2.5</TableHead>
                       <TableHead className="text-[10px] text-center hidden lg:table-cell">BTTS</TableHead>
                     </TableRow>
@@ -547,11 +590,14 @@ export default function PredictionsView() {
                           <div className="flex flex-col">
                             <span className="font-medium truncate max-w-[140px]">{p.homeTeam.name} vs {p.awayTeam.name}</span>
                             <span className="text-[9px] text-muted-foreground">{p.competition}</span>
+                            <span className="text-[9px] text-muted-foreground/70">
+                              History: {p.dataQualityDetails.homeMatchesObserved} / {p.dataQualityDetails.awayMatchesObserved} matches · {p.dataQualityDetails.homeRatingSource} / {p.dataQualityDetails.awayRatingSource}
+                            </span>
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.ensemble.homeWin}%</TableCell>
-                        <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.ensemble.draw}%</TableCell>
-                        <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.ensemble.awayWin}%</TableCell>
+                        <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.poisson.home}%</TableCell>
+                        <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.poisson.draw}%</TableCell>
+                        <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.poisson.away}%</TableCell>
                         <TableCell className="text-xs py-2 text-center tabular-nums hidden sm:table-cell text-muted-foreground">{p.mostLikelyScore}</TableCell>
                         <TableCell className="text-xs py-2 text-center tabular-nums hidden md:table-cell text-muted-foreground">{p.expectedGoals.total}</TableCell>
                         <TableCell className="text-xs py-2 text-center tabular-nums hidden lg:table-cell text-muted-foreground">{p.overUnder25}%</TableCell>
@@ -701,7 +747,7 @@ export default function PredictionsView() {
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <Zap className="size-4 text-cyan-400" />
               Model Predictions
-              <Badge variant="outline" className="text-[9px] border-cyan-500/30 text-cyan-400">Model Ensemble</Badge>
+              <Badge variant="outline" className="text-[9px] border-amber-500/30 text-amber-400">Unvalidated baseline</Badge>
             </CardTitle>
             <Button
               variant="ghost" size="sm" className="h-7 gap-1 text-xs text-muted-foreground"
@@ -712,10 +758,19 @@ export default function PredictionsView() {
               Refresh
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            ELO + Poisson + Dixon-Coles. Data source: ESPN live scores.
-            Stochastic model available in the Prediction Engine view with real odds inputs.
-          </p>
+          <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">
+                Experimental goal-rate Poisson baseline using recent sourced team records. It is not calibrated or independently validated; displayed percentages are exploratory estimates, not calibrated probabilities.
+              </p>
+              <p className="text-[10px] text-muted-foreground/70">
+                Fixture feed: {computeSource || 'not available'} · Model status: {computeModelStatus || 'not reported'}
+              </p>
+              {(skippedComputeMatches.length > 0 || invalidComputeFixtureCount > 0) && (
+                <p className="text-[10px] text-muted-foreground/70">
+                  Withheld: {skippedComputeMatches.length} fixture{skippedComputeMatches.length === 1 ? '' : 's'} without recent sourced team history; {invalidComputeFixtureCount} incomplete provider record{invalidComputeFixtureCount === 1 ? '' : 's'}.
+                </p>
+              )}
+            </div>
         </CardHeader>
         <CardContent>
           {computeState === 'loading' && (
@@ -741,8 +796,12 @@ export default function PredictionsView() {
           {computeState === 'success' && computePredictions.length === 0 && (
             <div className="flex flex-col items-center justify-center py-6 gap-2">
               <Target className="size-8 text-muted-foreground/30" />
-              <p className="text-sm text-muted-foreground">No matches available for prediction right now.</p>
-              <p className="text-[11px] text-muted-foreground">Predictions appear when ESPN provides upcoming or live fixtures.</p>
+              <p className="text-sm text-muted-foreground">No eligible matches for the current baseline.</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {skippedComputeMatches.length > 0
+                    ? `${skippedComputeMatches.length} fixture(s) were withheld because recent sourced team history was unavailable.`
+                    : 'Predictions appear when a supported provider supplies complete fixtures and recent team records.'}
+                </p>
             </div>
           )}
           {computeState === 'success' && computePredictions.length > 0 && (
@@ -751,11 +810,11 @@ export default function PredictionsView() {
                 <TableHeader>
                   <TableRow className="border-border/30 hover:bg-transparent">
                     <TableHead className="text-[10px]">Match</TableHead>
-                    <TableHead className="text-[10px] text-center">Home</TableHead>
-                    <TableHead className="text-[10px] text-center">Draw</TableHead>
-                    <TableHead className="text-[10px] text-center">Away</TableHead>
+                    <TableHead className="text-[10px] text-center">Home %</TableHead>
+                    <TableHead className="text-[10px] text-center">Draw %</TableHead>
+                    <TableHead className="text-[10px] text-center">Away %</TableHead>
                     <TableHead className="text-[10px] text-center hidden sm:table-cell">Score</TableHead>
-                    <TableHead className="text-[10px] text-center hidden md:table-cell">xG</TableHead>
+                    <TableHead className="text-[10px] text-center hidden md:table-cell">Exp. goals</TableHead>
                     <TableHead className="text-[10px] text-center hidden lg:table-cell">O2.5</TableHead>
                     <TableHead className="text-[10px] text-center hidden lg:table-cell">BTTS</TableHead>
                   </TableRow>
@@ -767,11 +826,14 @@ export default function PredictionsView() {
                         <div className="flex flex-col">
                           <span className="font-medium truncate max-w-[140px]">{p.homeTeam.name} vs {p.awayTeam.name}</span>
                           <span className="text-[9px] text-muted-foreground">{p.competition}</span>
+                            <span className="text-[9px] text-muted-foreground/70">
+                              History: {p.dataQualityDetails.homeMatchesObserved} / {p.dataQualityDetails.awayMatchesObserved} matches · {p.dataQualityDetails.homeRatingSource} / {p.dataQualityDetails.awayRatingSource}
+                            </span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.ensemble.homeWin}%</TableCell>
-                      <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.ensemble.draw}%</TableCell>
-                      <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.ensemble.awayWin}%</TableCell>
+                      <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.poisson.home}%</TableCell>
+                      <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.poisson.draw}%</TableCell>
+                      <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.poisson.away}%</TableCell>
                       <TableCell className="text-xs py-2 text-center tabular-nums hidden sm:table-cell text-muted-foreground">{p.mostLikelyScore}</TableCell>
                       <TableCell className="text-xs py-2 text-center tabular-nums hidden md:table-cell text-muted-foreground">{p.expectedGoals.total}</TableCell>
                       <TableCell className="text-xs py-2 text-center tabular-nums hidden lg:table-cell text-muted-foreground">{p.overUnder25}%</TableCell>

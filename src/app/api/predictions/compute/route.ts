@@ -4,11 +4,13 @@ import { rateLimit } from '@/lib/rate-limit'
 import { fetchAllLiveScores } from '@/lib/football-data'
 import { fetchTodaysMatches, normalizeFDMatch } from '@/lib/football-data-org'
 import { db } from '@/lib/db'
-import { calculateElo, poissonProbabilities, dixonColes, type EloResult } from '@/lib/predictions'
+import { poissonProbabilities, dixonColes } from '@/lib/predictions'
 
-/** GET /api/predictions/compute — compute predictions from ESPN match data (auth required)
+/** GET /api/predictions/compute — compute an experimental goal-rate baseline from sourced match data (auth required)
  *
- * Uses a 3-model ensemble (ELO + Poisson + Dixon-Coles).
+ * Uses a Poisson goal-rate baseline and a separate Dixon-Coles sensitivity calculation.
+ * ELO is excluded because the current Team.eloRating field defaults to 1500 and no
+ * verified rating-update pipeline is currently wired into production.
  * The stochastic model (Merton Jump-Diffusion + GARCH) requires real bookmaker odds
  * to produce meaningful market-derived outputs. Since this endpoint fetches fixtures
  * from ESPN's scoreboard API (which does not include odds), we do not run the
@@ -80,7 +82,7 @@ export async function GET(request: NextRequest) {
     // Use persisted team ratings/statistics only; unsupported records are withheld.
     const storedTeams = await db.team.findMany({
       select: {
-        name: true, code: true, eloRating: true, wins: true, draws: true, losses: true,
+        name: true, code: true, wins: true, draws: true, losses: true,
         goalsFor: true, goalsAgainst: true, source: true, lastSyncedAt: true,
       },
     })
@@ -119,9 +121,6 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      const homeElo = storedHome!.eloRating
-      const awayElo = storedAway!.eloRating
-      const elo: EloResult = calculateElo(homeElo, awayElo, 20, 65)
       const homeAttack = storedHome!.goalsFor / homePlayed
       const homeDefence = storedHome!.goalsAgainst / homePlayed
       const awayAttack = storedAway!.goalsFor / awayPlayed
@@ -130,15 +129,6 @@ export async function GET(request: NextRequest) {
       const awayLambda = Math.max(0.2, Math.min(4, (awayAttack + homeDefence) / 2))
       const poisson = poissonProbabilities(homeLambda, awayLambda)
       const dc = dixonColes(8, 8, homeLambda / 1.35, 1, awayLambda / 1.15, 1, 1, -0.13)
-      const ensemble = {
-        homeWin: (elo.homeProb + poisson.homeWinProb + dc.homeWinProb) / 3,
-        draw: (elo.drawProb + poisson.drawProb + dc.drawProb) / 3,
-        awayWin: (elo.awayProb + poisson.awayWinProb + dc.awayWinProb) / 3,
-      }
-      const total = ensemble.homeWin + ensemble.draw + ensemble.awayWin
-      ensemble.homeWin = Math.round((ensemble.homeWin / total) * 1000) / 10
-      ensemble.draw = Math.round((ensemble.draw / total) * 1000) / 10
-      ensemble.awayWin = Math.round((ensemble.awayWin / total) * 1000) / 10
       const mls = poisson.mostLikelyScore
 
       return {
@@ -154,7 +144,7 @@ export async function GET(request: NextRequest) {
           venue: m.venue,
           minute: m.minute,
           dataQuality: 'recent-sourced-team-history',
-          modelStatus: 'statistical-baseline-not-trained-or-independently-validated',
+          modelStatus: 'goal-rate-poisson-baseline-not-calibrated-or-independently-validated',
           dataQualityDetails: {
             homeTeamHistoryAvailable: true,
             awayTeamHistoryAvailable: true,
@@ -165,8 +155,6 @@ export async function GET(request: NextRequest) {
             homeLastSyncedAt: storedHome!.lastSyncedAt.toISOString(),
             awayLastSyncedAt: storedAway!.lastSyncedAt.toISOString(),
           },
-          ensemble,
-          elo: { home: Math.round(elo.homeProb * 1000) / 10, draw: Math.round(elo.drawProb * 1000) / 10, away: Math.round(elo.awayProb * 1000) / 10, expHome: homeLambda.toFixed(2), expAway: awayLambda.toFixed(2) },
           poisson: { home: Math.round(poisson.homeWinProb * 1000) / 10, draw: Math.round(poisson.drawProb * 1000) / 10, away: Math.round(poisson.awayWinProb * 1000) / 10, over25: Math.round(poisson.overProb * 1000) / 10, btts: Math.round(poisson.bttsProb * 1000) / 10 },
           dixonColes: { home: Math.round(dc.homeWinProb * 1000) / 10, draw: Math.round(dc.drawProb * 1000) / 10, away: Math.round(dc.awayWinProb * 1000) / 10 },
           overUnder25: Math.round(poisson.overProb * 1000) / 10,
@@ -180,7 +168,7 @@ export async function GET(request: NextRequest) {
     const predictions = predictionCandidates.map((candidate: any) => candidate.prediction).filter(Boolean)
     const skippedMatches = predictionCandidates.map((candidate: any) => candidate.skipped).filter(Boolean)
 
-    return NextResponse.json({ success: true, count: predictions.length, skippedCount: skippedMatches.length, invalidFixtureCount, source: matchSource, modelStatus: 'statistical-baseline-not-trained-or-independently-validated', predictions, skippedMatches })
+    return NextResponse.json({ success: true, count: predictions.length, skippedCount: skippedMatches.length, invalidFixtureCount, source: matchSource, modelStatus: 'goal-rate-poisson-baseline-not-calibrated-or-independently-validated', predictions, skippedMatches })
   } catch (error) {
     console.error('[PREDICT] Error:', error)
     return NextResponse.json(
