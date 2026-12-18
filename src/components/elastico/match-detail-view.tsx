@@ -42,13 +42,6 @@ interface MatchDetail extends Match {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function computeEloProb(homeElo: number, awayElo: number, outcome: string): number {
-  const expectedHome = 1 / (1 + Math.pow(10, (awayElo - homeElo) / 400))
-  if (outcome === 'home') return Math.round(expectedHome * 100)
-  if (outcome === 'away') return Math.round((1 - expectedHome) * 100 * 0.75)
-  return Math.round(100 - expectedHome * 100 - (1 - expectedHome) * 100 * 0.75)
-}
-
 function StatBarRow({ label, homeValue, awayValue, homeColor, awayColor, suffix = '', decimals = 0 }: { label: string; homeValue: number | null; awayValue: number | null; homeColor?: string; awayColor?: string; suffix?: string; decimals?: number }) {
   if (homeValue === null || awayValue === null) {
     return (
@@ -108,20 +101,6 @@ function getEventIcon(type: string): React.ReactNode {
 interface ShotMapPoint {
   x: number; y: number; team: string; goal: boolean
   xg?: number; player?: string | null; minute?: number; outcome?: string
-}
-
-// Fallback: generate shot positions from match events when no deep data source
-function generateShotsFromEvents(events: MatchEvent[], homeXg: number, awayXg: number): ShotMapPoint[] {
-  const shots: ShotMapPoint[] = []
-  const homeGoals = events.filter(e => e.type === 'goal' && e.team === 'home')
-  const awayGoals = events.filter(e => e.type === 'goal' && e.team === 'away')
-  for (let i = 0; i < Math.ceil(homeXg * 3); i++) {
-    shots.push({ x: 15 + (i * 17 % 30), y: 10 + (i * 23 % 80), team: 'home', goal: i < homeGoals.length })
-  }
-  for (let i = 0; i < Math.ceil(awayXg * 3); i++) {
-    shots.push({ x: 55 + (i * 17 % 30), y: 10 + (i * 23 % 80), team: 'away', goal: i < awayGoals.length })
-  }
-  return shots
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -227,7 +206,7 @@ export default function MatchDetailView() {
     setAiLoading(true)
     fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ message: `Analyze the match ${match.homeTeam?.name} vs ${match.awayTeam?.name}. ELO: ${match.homeEloBefore} vs ${match.awayEloBefore}. Score: ${match.homeScore}-${match.awayScore}. xG: ${match.homeXg}-${match.awayXg}.`, matchId: selectedMatchId }),
+      body: JSON.stringify({ message: `Analyze the match ${match.homeTeam?.name} vs ${match.awayTeam?.name}. Score: ${match.homeScore}-${match.awayScore}. xG: ${match.homeXg ?? 'unavailable'}-${match.awayXg ?? 'unavailable'}. Treat unavailable metrics as missing evidence; do not infer values.`, matchId: selectedMatchId }),
     }).then(() => { setView('ai-chat'); setAiLoading(false) }).catch((err) => { console.error('[MatchDetail] AI analysis request failed:', err); setAiLoading(false) })
   }, [match, token, selectedMatchId, setView])
 
@@ -239,9 +218,6 @@ export default function MatchDetailView() {
   const homeTeam = match?.homeTeam
   const awayTeam = match?.awayTeam
 
-  const homeWinProb = match?.homeWinProb ?? computeEloProb(match?.homeEloBefore ?? 1500, match?.awayEloBefore ?? 1500, 'home')
-  const drawProb = match?.drawProb ?? computeEloProb(match?.homeEloBefore ?? 1500, match?.awayEloBefore ?? 1500, 'draw')
-  const awayWinProb = match?.awayWinProb ?? computeEloProb(match?.homeEloBefore ?? 1500, match?.awayEloBefore ?? 1500, 'away')
   const totalVotes = (match?.voteDistribution?.home ?? 0) + (match?.voteDistribution?.draw ?? 0) + (match?.voteDistribution?.away ?? 0)
 
   const votePieData = useMemo(() => [
@@ -310,12 +286,11 @@ export default function MatchDetailView() {
       .finally(() => setXtLoading(false))
   }, [selectedMatchId])
 
-  const shotMapData = useMemo((): ShotMapPoint[] | null => {
-    if (sbShots.length > 0) return sbShots
-    // Only show generated-from-events shots for the demo match; all others → null
-    if (selectedMatchId === '3869151' && match && match.homeXg != null && match.awayXg != null) return generateShotsFromEvents(match.events || [], match.homeXg, match.awayXg)
-    return null
-  }, [sbShots, match, selectedMatchId])
+  // Only provider-sourced coordinates are rendered; xG and goals cannot
+  // reconstruct the location of individual shots.
+  const shotMapData = useMemo((): ShotMapPoint[] | null => (
+    sbShots.length > 0 ? sbShots : null
+  ), [sbShots])
 
   // ── No match selected ──
   if (!selectedMatchId) return (
@@ -408,7 +383,6 @@ export default function MatchDetailView() {
                 </div>
                 <h2 className="text-lg font-bold">{homeTeam?.name}</h2>
                 <div className="flex items-center justify-center gap-2 mt-1">
-                  <Badge variant="outline" className="text-[10px] border-border/50 tabular-nums">ELO {match.homeEloBefore ?? homeTeam?.eloRating ?? '—'}</Badge>
                   <StatusBadge variant="dataclass" value={homeTeam?.xgTruthClass || 'MISSING'} />
                   {homeTeam?.form && <div className="flex gap-0.5">{homeTeam.form.split('').map((f, i) => <span key={i} className={cn('inline-flex size-4 items-center justify-center rounded text-[9px] font-bold', f === 'W' ? 'bg-emerald-500/20 text-emerald-400' : f === 'D' ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/20 text-red-400')}>{f}</span>)}</div>}
                 </div>
@@ -450,7 +424,6 @@ export default function MatchDetailView() {
                 </div>
                 <h2 className="text-lg font-bold">{awayTeam?.name}</h2>
                 <div className="flex items-center justify-center gap-2 mt-1">
-                  <Badge variant="outline" className="text-[10px] border-border/50 tabular-nums">ELO {match.awayEloBefore ?? awayTeam?.eloRating ?? '—'}</Badge>
                   <StatusBadge variant="dataclass" value={awayTeam?.xgTruthClass || 'MISSING'} />
                   {awayTeam?.form && <div className="flex gap-0.5">{awayTeam.form.split('').map((f, i) => <span key={i} className={cn('inline-flex size-4 items-center justify-center rounded text-[9px] font-bold', f === 'W' ? 'bg-emerald-500/20 text-emerald-400' : f === 'D' ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/20 text-red-400')}>{f}</span>)}</div>}
                 </div>
@@ -464,32 +437,11 @@ export default function MatchDetailView() {
               {match.temperature != null && <span className="flex items-center gap-1"><Thermometer className="size-3" />{match.temperature}°C</span>}
             </div>
 
-            {/* Probability Bars */}
-            <div className="mt-5 max-w-md mx-auto space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] w-10 text-right text-emerald-400 font-medium">Home</span>
-                <div className="flex-1 h-3 rounded-full bg-muted/50 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-1000" style={{ width: `${homeWinProb}%` }} /></div>
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] font-bold tabular-nums">{homeWinProb}%</span>
-                  <StatusBadge variant="dataclass" value="DERIVED" />
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] w-10 text-right text-amber-400 font-medium">Draw</span>
-                <div className="flex-1 h-3 rounded-full bg-muted/50 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-amber-600 to-amber-400 transition-all duration-1000" style={{ width: `${drawProb}%` }} /></div>
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] font-bold tabular-nums">{drawProb}%</span>
-                  <StatusBadge variant="dataclass" value="DERIVED" />
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] w-10 text-right text-red-400 font-medium">Away</span>
-                <div className="flex-1 h-3 rounded-full bg-muted/50 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-red-600 to-red-400 transition-all duration-1000" style={{ width: `${awayWinProb}%` }} /></div>
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] font-bold tabular-nums">{awayWinProb}%</span>
-                  <StatusBadge variant="dataclass" value="DERIVED" />
-                </div>
-              </div>
+            <div className="mt-5 max-w-md mx-auto rounded-lg border border-border/40 px-4 py-3 text-center">
+              <p className="text-xs font-semibold text-muted-foreground">Forecast unavailable</p>
+              <p className="mt-1 text-[11px] text-muted-foreground/70">
+                No calibrated model forecast is attached to this fixture yet.
+              </p>
             </div>
 
             {/* Vote buttons */}
@@ -571,7 +523,7 @@ export default function MatchDetailView() {
                     <Line type="monotone" dataKey="Away" stroke={chartColor(1)} strokeWidth={2} dot={{ r: 3 }} />
                   </LineChart>
                 </ResponsiveContainer>
-              ) : <p className="text-sm text-muted-foreground text-center py-8">No xG data available</p>}
+              ) : <p className="text-sm text-muted-foreground text-center py-8">No event-level xG observations are available for this match.</p>}
             </CardContent></Card>
           </TabsContent>
 

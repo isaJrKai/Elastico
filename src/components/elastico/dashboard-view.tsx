@@ -37,13 +37,6 @@ function formatRelativeTime(dateStr: string | null): string {
   return `${Math.floor(hours / 24)}d ago`
 }
 
-function computeEloProb(homeElo: number, awayElo: number, outcome: string): number {
-  const expectedHome = 1 / (1 + Math.pow(10, (awayElo - homeElo) / 400))
-  if (outcome === 'home') return Math.round(expectedHome * 100)
-  if (outcome === 'away') return Math.round((1 - expectedHome) * 100 * 0.75)
-  return Math.round(100 - expectedHome * 100 - (1 - expectedHome) * 100 * 0.75)
-}
-
 // ─── Status Bar ────────────────────────────────────────────────────────────────
 
 function StatusBar() {
@@ -209,8 +202,6 @@ function FeaturedMatchPanel() {
         awayTeam: espnLive.awayTeam,
         homeScore: espnLive.homeScore ?? 0,
         awayScore: espnLive.awayScore ?? 0,
-        homeElo: null as number | null,
-        awayElo: null as number | null,
         competition: espnLive.competition,
         status: 'live' as const,
         source: 'espn',
@@ -229,8 +220,6 @@ function FeaturedMatchPanel() {
         awayTeam: upcoming.awayTeam,
         homeScore: upcoming.homeScore,
         awayScore: upcoming.awayScore,
-        homeElo: upcoming.homeEloBefore ?? upcoming.homeTeam?.eloRating ?? 1500,
-        awayElo: upcoming.awayEloBefore ?? upcoming.awayTeam?.eloRating ?? 1500,
         competition: upcoming.competition,
         status: (upcoming.status === 'live' ? 'live' : 'upcoming') as 'live' | 'upcoming',
         source: 'database',
@@ -248,8 +237,6 @@ function FeaturedMatchPanel() {
         awayTeam: espnUpcoming.awayTeam,
         homeScore: espnUpcoming.homeScore ?? 0,
         awayScore: espnUpcoming.awayScore ?? 0,
-        homeElo: null as number | null,
-        awayElo: null as number | null,
         competition: espnUpcoming.competition,
         status: mappedStatus as 'live' | 'upcoming',
         source: 'espn',
@@ -266,8 +253,6 @@ function FeaturedMatchPanel() {
         awayTeam: espnFinished.awayTeam,
         homeScore: espnFinished.homeScore ?? 0,
         awayScore: espnFinished.awayScore ?? 0,
-        homeElo: null as number | null,
-        awayElo: null as number | null,
         competition: espnFinished.competition,
         status: 'finished' as const,
         source: 'espn',
@@ -284,8 +269,6 @@ function FeaturedMatchPanel() {
         awayTeam: anyDb.awayTeam,
         homeScore: anyDb.homeScore,
         awayScore: anyDb.awayScore,
-        homeElo: anyDb.homeEloBefore ?? anyDb.homeTeam?.eloRating ?? 1500,
-        awayElo: anyDb.awayEloBefore ?? anyDb.awayTeam?.eloRating ?? 1500,
         competition: anyDb.competition,
         status: (anyDb.status === 'live' ? 'live' : anyDb.status === 'finished' ? 'finished' : 'upcoming') as 'live' | 'upcoming' | 'finished',
         source: 'database',
@@ -352,12 +335,6 @@ function FeaturedMatchPanel() {
     )
   }
 
-  // Compute probabilities — only when real ELO is available
-  const hasElo = featured.homeElo != null && featured.awayElo != null
-  const homeProb = hasElo ? computeEloProb(featured.homeElo!, featured.awayElo!, 'home') : null
-  const drawProb = hasElo ? computeEloProb(featured.homeElo!, featured.awayElo!, 'draw') : null
-  const awayProb = hasElo ? computeEloProb(featured.homeElo!, featured.awayElo!, 'away') : null
-
   const isLive = featured.status === 'live'
   const isFinished = featured.status === 'finished'
 
@@ -404,10 +381,7 @@ function FeaturedMatchPanel() {
               <p className="text-base font-bold truncate">
                 {featured.homeTeam?.name || 'Home'}
               </p>
-              <p className="text-[11px] text-muted-foreground tabular-nums font-medium">
-                ELO {featured.homeElo ?? 'N/A'}
-              </p>
-            </div>
+              </div>
           </div>
 
           {/* Score / Time */}
@@ -447,10 +421,7 @@ function FeaturedMatchPanel() {
               <p className="text-base font-bold truncate">
                 {featured.awayTeam?.name || 'Away'}
               </p>
-              <p className="text-[11px] text-muted-foreground tabular-nums font-medium">
-                ELO {featured.awayElo ?? 'N/A'}
-              </p>
-            </div>
+              </div>
             <TeamCrest
               code={featured.awayTeam?.abbreviation || featured.awayTeam?.code || '?'}
               espnLogo={featured.awayTeam?.logo}
@@ -462,60 +433,11 @@ function FeaturedMatchPanel() {
         </div>
       </div>
 
-      {/* Probability bars — only shown when real ELO data exists */}
-      {hasElo ? (
       <div className="px-5 pb-4">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="text-[9px] font-semibold uppercase tracking-widest text-muted-foreground/60">Probability</span>
-          <span className="text-[9px] text-muted-foreground/40 font-mono">ELO</span>
-        </div>
-        <div className="space-y-1.5">
-          {/* Home win bar */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground w-10 text-right shrink-0">Home</span>
-            <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-700"
-                style={{ width: `${homeProb}%`, backgroundColor: chartColor(0) }}
-              />
-            </div>
-            <span className="text-xs font-bold tabular-nums w-9 text-right shrink-0" style={{ color: chartColor(0) }}>
-              {homeProb}%
-            </span>
-          </div>
-          {/* Draw bar */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground w-10 text-right shrink-0">Draw</span>
-            <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-700"
-                style={{ width: `${drawProb}%`, backgroundColor: chartColor(2) }}
-              />
-            </div>
-            <span className="text-xs font-bold tabular-nums w-9 text-right shrink-0" style={{ color: chartColor(2) }}>
-              {drawProb}%
-            </span>
-          </div>
-          {/* Away win bar */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground w-10 text-right shrink-0">Away</span>
-            <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-700"
-                style={{ width: `${awayProb}%`, backgroundColor: chartColor(4) }}
-              />
-            </div>
-            <span className="text-xs font-bold tabular-nums w-9 text-right shrink-0" style={{ color: chartColor(4) }}>
-              {awayProb}%
-            </span>
-          </div>
-        </div>
+        <p className="text-[11px] text-muted-foreground/60 text-center py-3">
+          No calibrated forecast is attached to this fixture yet.
+        </p>
       </div>
-      ) : (
-      <div className="px-5 pb-4">
-        <p className="text-[11px] text-muted-foreground/50 text-center py-3">ELO ratings unavailable for this match source.</p>
-      </div>
-      )}
 
       {/* Action bar */}
       <div className="px-5 pb-4">
