@@ -54,36 +54,25 @@ export default function CompareView() {
   // Stat comparisons — real data preferred, derived from basic stats when missing
   const statComparisons = useMemo(() => {
     if (!homeTeam || !awayTeam) return []
-    const homeMatches = Math.max(homeTeam.wins + homeTeam.draws + homeTeam.losses, 1)
-    const awayMatches = Math.max(awayTeam.wins + awayTeam.draws + awayTeam.losses, 1)
+    const homePlayed = homeTeam.wins + homeTeam.draws + homeTeam.losses
+    const awayPlayed = awayTeam.wins + awayTeam.draws + awayTeam.losses
 
-    // Derived fallback values from basic stats
-    const homeXg = homeTeam.xgPerGame ?? +(homeTeam.goalsFor / homeMatches).toFixed(2)
-    const awayXg = awayTeam.xgPerGame ?? +(awayTeam.goalsFor / awayMatches).toFixed(2)
-    const homeXga = homeTeam.xgaPerGame ?? +(homeTeam.goalsAgainst / homeMatches).toFixed(2)
-    const awayXga = awayTeam.xgaPerGame ?? +(awayTeam.goalsAgainst / awayMatches).toFixed(2)
-    const homePoss = homeTeam.possession ?? +Math.min(70, Math.max(30, 50 + ((homeTeam.goalsFor - homeTeam.goalsAgainst) / homeMatches) * 3)).toFixed(1)
-    const awayPoss = awayTeam.possession ?? +Math.min(70, Math.max(30, 50 + ((awayTeam.goalsFor - awayTeam.goalsAgainst) / awayMatches) * 3)).toFixed(1)
-    const homePass = homeTeam.passAccuracy ?? +Math.min(95, ((homeTeam.wins + homeTeam.draws) / homeMatches) * 15 + 70).toFixed(1)
-    const awayPass = awayTeam.passAccuracy ?? +Math.min(95, ((awayTeam.wins + awayTeam.draws) / awayMatches) * 15 + 70).toFixed(1)
-    const homePress = (homeTeam.pressIntensity != null && homeTeam.pressIntensity > 0) ? homeTeam.pressIntensity : +Math.min(95, (homeTeam.wins / homeMatches) * 90 + 20).toFixed(1)
-    const awayPress = (awayTeam.pressIntensity != null && awayTeam.pressIntensity > 0) ? awayTeam.pressIntensity : +Math.min(95, (awayTeam.wins / awayMatches) * 90 + 20).toFixed(1)
-
+    // Only display metrics that exist in the team record. Goals per game is
+    // reported separately; it is not a substitute for xG, possession or pressing.
     return [
-      { label: 'ELO Rating', home: homeTeam.eloRating ?? null, away: awayTeam.eloRating ?? null, higher: 'higher' as const, truthClass: null as string | null, source: null as string | null },
-      { label: 'xG per Game', home: homeXg, away: awayXg, higher: 'higher' as const, truthClass: homeTeam.xgPerGame != null ? (homeTeam.xgTruthClass || 'REAL') : 'DERIVED', source: homeTeam.xgSource || null },
-      { label: 'xGA per Game', home: homeXga, away: awayXga, higher: 'lower' as const, truthClass: homeTeam.xgaPerGame != null ? (homeTeam.xgTruthClass || 'REAL') : 'DERIVED', source: homeTeam.xgSource || null },
-      { label: 'Possession %', home: homePoss, away: awayPoss, higher: 'higher' as const, truthClass: homeTeam.possession != null ? 'REAL' : 'DERIVED', source: homeTeam.possession != null ? null : 'basic-stats' },
-      { label: 'Pass Accuracy %', home: homePass, away: awayPass, higher: 'higher' as const, truthClass: homeTeam.passAccuracy != null ? 'REAL' : 'DERIVED', source: homeTeam.passAccuracy != null ? null : 'basic-stats' },
-      { label: 'Press Intensity', home: homePress, away: awayPress, higher: 'higher' as const, truthClass: (homeTeam.pressIntensity != null && homeTeam.pressIntensity > 0) ? 'DERIVED' : 'DERIVED', source: (homeTeam.pressIntensity != null && homeTeam.pressIntensity > 0) ? null : 'basic-stats' },
-      { label: 'Goals For', home: homeTeam.goalsFor ?? 0, away: awayTeam.goalsFor ?? 0, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Goals Against', home: homeTeam.goalsAgainst ?? 0, away: awayTeam.goalsAgainst ?? 0, higher: 'lower' as const, truthClass: 'REAL' as string | null, source: null as string | null },
+      { label: 'xG per Game', home: homeTeam.xgPerGame, away: awayTeam.xgPerGame, higher: 'higher' as const, truthClass: homeTeam.xgPerGame != null && awayTeam.xgPerGame != null ? (homeTeam.xgTruthClass || awayTeam.xgTruthClass || 'REAL') : 'MISSING', source: homeTeam.xgSource || awayTeam.xgSource || null },
+      { label: 'xGA per Game', home: homeTeam.xgaPerGame, away: awayTeam.xgaPerGame, higher: 'lower' as const, truthClass: homeTeam.xgaPerGame != null && awayTeam.xgaPerGame != null ? (homeTeam.xgTruthClass || awayTeam.xgTruthClass || 'REAL') : 'MISSING', source: homeTeam.xgSource || awayTeam.xgSource || null },
+      { label: 'Possession %', home: homeTeam.possession, away: awayTeam.possession, higher: 'higher' as const, truthClass: homeTeam.possession != null && awayTeam.possession != null ? 'REAL' : 'MISSING', source: null },
+      { label: 'Pass Accuracy %', home: homeTeam.passAccuracy, away: awayTeam.passAccuracy, higher: 'higher' as const, truthClass: homeTeam.passAccuracy != null && awayTeam.passAccuracy != null ? 'REAL' : 'MISSING', source: null },
+      { label: 'Press Intensity', home: homeTeam.pressIntensity, away: awayTeam.pressIntensity, higher: 'higher' as const, truthClass: homeTeam.pressIntensity != null && awayTeam.pressIntensity != null ? 'UNVERIFIED' : 'MISSING', source: null },
+      { label: 'Goals For', home: homeTeam.goalsFor, away: awayTeam.goalsFor, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
+      { label: 'Goals Against', home: homeTeam.goalsAgainst, away: awayTeam.goalsAgainst, higher: 'lower' as const, truthClass: 'REAL' as string | null, source: null as string | null },
       { label: 'Wins', home: homeTeam.wins, away: awayTeam.wins, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
       { label: 'Draws', home: homeTeam.draws, away: awayTeam.draws, higher: 'neutral' as const, truthClass: 'REAL' as string | null, source: null as string | null },
       { label: 'Losses', home: homeTeam.losses, away: awayTeam.losses, higher: 'lower' as const, truthClass: 'REAL' as string | null, source: null as string | null },
       { label: 'GD', home: homeTeam.goalsFor - homeTeam.goalsAgainst, away: awayTeam.goalsFor - awayTeam.goalsAgainst, higher: 'higher' as const, truthClass: 'REAL' as string | null, source: null as string | null },
-      { label: 'Avg Goals/Game', home: +(homeTeam.goalsFor / homeMatches).toFixed(2), away: +(awayTeam.goalsFor / awayMatches).toFixed(2), higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'basic-stats' },
-      { label: 'Win Rate %', home: +((homeTeam.wins / homeMatches) * 100).toFixed(1), away: +((awayTeam.wins / awayMatches) * 100).toFixed(1), higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'basic-stats' },
+      { label: 'Avg Goals/Game', home: homePlayed > 0 ? +(homeTeam.goalsFor / homePlayed).toFixed(2) : null, away: awayPlayed > 0 ? +(awayTeam.goalsFor / awayPlayed).toFixed(2) : null, higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'match results' },
+      { label: 'Win Rate %', home: homePlayed > 0 ? +((homeTeam.wins / homePlayed) * 100).toFixed(1) : null, away: awayPlayed > 0 ? +((awayTeam.wins / awayPlayed) * 100).toFixed(1) : null, higher: 'higher' as const, truthClass: 'DERIVED' as string | null, source: 'match results' },
     ]
   }, [homeTeam, awayTeam])
 
@@ -267,7 +256,6 @@ export default function CompareView() {
         <div className="flex items-center gap-3 justify-end">
           <div className="text-right">
             <p className="text-sm font-semibold text-primary">{homeTeam.name}</p>
-            <p className="text-xs text-muted-foreground">ELO {homeTeam.eloRating ?? 'N/A'}</p>
           </div>
           <TeamCrest code={homeTeam.code} espnLogo={homeTeam.logo} color={homeTeam.primaryColor} size="xl" />
         </div>
@@ -278,7 +266,6 @@ export default function CompareView() {
           <TeamCrest code={awayTeam.code} espnLogo={awayTeam.logo} color={awayTeam.primaryColor} size="xl" />
           <div>
             <p className="text-sm font-semibold text-orange-400">{awayTeam.name}</p>
-            <p className="text-xs text-muted-foreground">ELO {awayTeam.eloRating ?? 'N/A'}</p>
           </div>
         </div>
       </div>
@@ -343,9 +330,10 @@ export default function CompareView() {
                     </div>
                   )
                 }
-                const total = Math.max(stat.home + stat.away, 0.01)
-                const homePct = Math.round((stat.home / total) * 100)
-                const homeWins = stat.higher === 'higher' ? stat.home > stat.away : stat.higher === 'lower' ? stat.home < stat.away : true
+                const totalMagnitude = Math.abs(stat.home) + Math.abs(stat.away)
+                const homePct = totalMagnitude > 0 ? Math.round((Math.abs(stat.home) / totalMagnitude) * 100) : 50
+                const homeWins = stat.higher === 'higher' ? stat.home > stat.away : stat.higher === 'lower' ? stat.home < stat.away : false
+                const awayWins = stat.higher === 'higher' ? stat.away > stat.home : stat.higher === 'lower' ? stat.away < stat.home : false
                 const tc = stat.truthClass
                 const src = stat.source
                 return (
@@ -356,10 +344,10 @@ export default function CompareView() {
                     <div className="flex-1">
                       <div className="flex h-2.5 rounded-full overflow-hidden bg-muted/50">
                         <div className={cn('rounded-l-full transition-all duration-500', homeWins ? 'bg-primary' : 'bg-primary/40')} style={{ width: `${homePct}%` }} />
-                        <div className={cn('rounded-r-full transition-all duration-500', !homeWins ? 'bg-orange-500' : 'bg-orange-500/40')} style={{ width: `${100 - homePct}%` }} />
+                        <div className={cn('rounded-r-full transition-all duration-500', awayWins ? 'bg-orange-500' : 'bg-orange-500/40')} style={{ width: `${100 - homePct}%` }} />
                       </div>
                     </div>
-                    <span className={cn('text-xs font-medium w-16 shrink-0', !homeWins ? 'text-orange-400' : 'text-muted-foreground')}>
+                    <span className={cn('text-xs font-medium w-16 shrink-0', awayWins ? 'text-orange-400' : 'text-muted-foreground')}>
                       {typeof stat.away === 'number' ? (Number.isInteger(stat.away) ? stat.away : stat.away.toFixed(1)) : stat.away}
                     </span>
                     <span className="text-[10px] text-muted-foreground w-28 shrink-0 hidden lg:block">
