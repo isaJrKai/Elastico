@@ -378,7 +378,7 @@ export default function PredictionEngineView() {
           <Brain className="w-6 h-6 text-emerald-400" />
         </div>
         <div>
-<p className="text-sm text-zinc-500">Stochastic simulation • Kelly criterion • Market signals</p>
+<p className="text-sm text-zinc-500">Stochastic scenarios • experimental analytics • market signals</p>
         </div>
       </div>
 
@@ -388,7 +388,7 @@ export default function PredictionEngineView() {
             <Cpu className="w-4 h-4 mr-2" />Stochastic Simulator
           </TabsTrigger>
           <TabsTrigger value="kelly" className="flex-shrink-0 min-w-[140px] data-[state=active]:bg-emerald-500/15 data-[state=active]:text-emerald-400 text-zinc-400 transition-all">
-            <Calculator className="w-4 h-4 mr-2" />Kelly Bankroll
+            <Calculator className="w-4 h-4 mr-2" />Kelly (paused)
           </TabsTrigger>
           <TabsTrigger value="signals" className="flex-shrink-0 min-w-[140px] data-[state=active]:bg-emerald-500/15 data-[state=active]:text-emerald-400 text-zinc-400 transition-all">
             <Radio className="w-4 h-4 mr-2" />Market Signals
@@ -414,10 +414,11 @@ export default function PredictionEngineView() {
                 <CardDescription className="px-6 -mt-2 pb-1">
                   <p className="text-[10px] text-zinc-600 leading-relaxed">
                     <Info className="inline w-3 h-3 mr-1 opacity-60" />
-                    Monte Carlo simulation generates thousands of match outcomes using Poisson-distributed goals,
-                    ELO-based strength, and xG inputs. It estimates win/draw/loss probabilities,
-                    totals markets (O/U 1.5, 2.5, 3.5), BTTS likelihood, and Asian Handicap lines.
-                    When no ELO data exists, a default rating of 1500 is used.
+                    Experimental Monte Carlo scenarios use supplied xG, ELO, and team inputs to explore possible
+                    score distributions. The engine is not trained or independently calibrated against historical
+                    outcomes. Inputs are manually supplied and not independently verified; missing required values
+                    are rejected rather than replaced with a default 1500 ELO rating. Outputs are exploratory, not
+                    calibrated probabilities or wagering recommendations.
                   </p>
                 </CardDescription>
                 <CardContent className="space-y-3">
@@ -477,7 +478,7 @@ export default function PredictionEngineView() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label className="text-xs text-zinc-500">Home ELO</Label>
-                      <Input type="number" min="500" max="3000" placeholder="Verified rating" value={homeElo} onChange={e => setHomeElo(e.target.value)} className="bg-zinc-900/60 border-zinc-700/50 text-sm" />
+                      <Input type="number" min="500" max="3000" placeholder="Team ELO rating" value={homeElo} onChange={e => setHomeElo(e.target.value)} className="bg-zinc-900/60 border-zinc-700/50 text-sm" />
                     </div>
                     <div>
                       <Label className="text-xs text-zinc-500">Away ELO</Label>
@@ -605,7 +606,7 @@ export default function PredictionEngineView() {
                   {/* Meta badges */}
                   <div className="flex items-center gap-3 flex-wrap">
                     <Badge className={cn('text-xs font-medium border', CONF_COLORS[analysis.simulation.confidence])}>
-                      <Zap className="w-3 h-3 mr-1" /> {analysis.simulation.confidence.toUpperCase()} CONFIDENCE
+                      <Zap className="w-3 h-3 mr-1" /> {analysis.simulation.confidence.toUpperCase()} OUTCOME CONCENTRATION
                     </Badge>
                     <Badge className={cn('text-xs font-medium border', RISK_COLORS[analysis.riskRating])}>
                       <Shield className="w-3 h-3 mr-1" /> {analysis.riskRating.toUpperCase()} RISK
@@ -773,6 +774,10 @@ export default function PredictionEngineView() {
 
         {/* ═════════════════════ TAB 2: KELLY BANKROLL MANAGER ═════════════════════ */}
         <TabsContent value="kelly" className="space-y-6 mt-6">
+          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-zinc-300">
+            <p className="font-semibold text-amber-400">Kelly calculations are paused</p>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">The underlying stochastic model has not been trained or independently validated against chronological historical results. Stake sizing and wagering recommendations remain disabled until probability quality and calibration pass the release gates.</p>
+          </div>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="space-y-4">
               <Card className="rounded-lg border border-border bg-card border-zinc-800/50">
@@ -787,8 +792,8 @@ export default function PredictionEngineView() {
                     <Input type="number" value={kellyBankroll} onChange={e => setKellyBankroll(e.target.value)} className="bg-zinc-900/60 border-zinc-700/50 text-sm" />
                   </div>
                   <p className="text-xs text-zinc-600">Uses the last simulation results. Run a simulation first for Kelly analysis.</p>
-                  <Button onClick={runKelly} disabled={kellyLoading || !analysis} className="w-full bg-emerald-600 hover:bg-emerald-500 text-black font-bold text-sm rounded-xl">
-                    {kellyLoading ? <><RefreshCw className="w-4 h-4 mr-2 animate-spin" /> Calculating...</> : <><Calculator className="w-4 h-4 mr-2" /> CALCULATE KELLY</>}
+                  <Button onClick={runKelly} disabled={true} className="w-full bg-emerald-600 hover:bg-emerald-500 text-black font-bold text-sm rounded-xl">
+                    KELLY PAUSED — VALIDATION REQUIRED
                   </Button>
                 </CardContent>
               </Card>
