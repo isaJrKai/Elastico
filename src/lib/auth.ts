@@ -96,7 +96,7 @@ export function hashSessionToken(token: string): string {
 export function getRequestToken(req: Request): { token: string; source: 'bearer' | 'cookie' } | null {
   // A valid HttpOnly cookie wins over any stale Authorization header.
   const cookieHeader = req.headers.get('cookie') || ''
-  const match = cookieHeader.match(/(?:^|;\\s*)elastico_session=([^;]+)/)
+  const match = cookieHeader.match(/(?:^|;\s*)elastico_session=([^;]+)/)
   if (match?.[1]) {
     try {
       const token = decodeURIComponent(match[1])
