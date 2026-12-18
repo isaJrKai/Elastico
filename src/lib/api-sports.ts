@@ -1,3 +1,4 @@
+import { normalizeMatchScores } from '@/lib/match-data'
 /**
  * ELASTICO — API-Sports Service (api-sports.io)
  *
@@ -269,6 +270,8 @@ export function mapASStatus(short: string): string {
 
 /** Normalize a fixture for the frontend */
 export function normalizeASFixture(f: ASFixture) {
+  const status = mapASStatus(f.status?.short || 'NS')
+  const scores = normalizeMatchScores(f.goals?.home, f.goals?.away, status)
   return {
     id: `as:${f.id}`,
     competition: f.league?.name || 'Unknown',
@@ -288,12 +291,12 @@ export function normalizeASFixture(f: ASFixture) {
       logo: f.teams?.away?.logo || '',
       color: '#ffffff',
     },
-    homeScore: f.goals?.home ?? 0,
-    awayScore: f.goals?.away ?? 0,
+    homeScore: scores.home,
+    awayScore: scores.away,
     halfTimeHome: f.score?.halftime?.home ?? null,
     halfTimeAway: f.score?.halftime?.away ?? null,
-    winner: f.teams?.home?.winner === true ? 'home' : f.teams?.away?.winner === true ? 'away' : 'draw',
-    status: mapASStatus(f.status?.short || 'NS'),
+    winner: f.teams?.home?.winner === true ? 'home' : f.teams?.away?.winner === true ? 'away' : status === 'finished' ? 'draw' : null,
+    status,
     date: f.date,
     minute: f.status?.elapsed ?? undefined,
     round: f.league?.round || null,
