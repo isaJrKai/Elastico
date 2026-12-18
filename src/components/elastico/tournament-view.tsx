@@ -59,21 +59,28 @@ export default function TournamentView() {
   const [standings, setStandings] = useState<StandingTeam[]>([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState(false)
+  const [dataSource, setDataSource] = useState('none')
+  const [freshness, setFreshness] = useState('unavailable')
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null)
 
   const fetchStandings = useCallback(async () => {
     setLoading(true)
     setFetchError(false)
     try {
-      const res = await fetch(`/api/live?action=standings&league=${selectedLeague}`)
+      const res = await fetch(`/api/standings?competition=${selectedLeague}`, { cache: 'no-store' })
       const data = await res.json()
-      if (data.success && data.data && data.data.length > 0) {
-        setStandings(data.data)
-      } else {
-        setStandings([])
-      }
+      if (!res.ok || data.success === false) throw new Error(data.error || 'Standings request failed')
+      const rows = Array.isArray(data.standings) ? data.standings : []
+      setStandings(rows)
+      setDataSource(typeof data.source === 'string' ? data.source : 'none')
+      setFreshness(typeof data.freshness === 'string' ? data.freshness : 'unavailable')
+      setLastUpdatedAt(data.lastUpdatedAt || data.fetchedAt || null)
     } catch {
       setFetchError(true)
       setStandings([])
+      setDataSource('none')
+      setFreshness('unavailable')
+      setLastUpdatedAt(null)
     } finally {
       setLoading(false)
     }
@@ -135,17 +142,30 @@ export default function TournamentView() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>
+          Source: {dataSource === 'api-sports' ? 'API-Sports' : dataSource === 'football-data.org' ? 'football-data.org' : dataSource === 'espn' ? 'ESPN' : dataSource === 'database' ? 'ELASTICO database' : 'Unavailable'}
+          {lastUpdatedAt ? ` · ${freshness === 'provider-fetched' ? 'Fetched' : 'Last synchronized'} ${new Date(lastUpdatedAt).toLocaleString()}` : ''}
+        </span>
+        {freshness === 'stale' && <Badge variant="outline" className="border-amber-500/40 text-amber-600">Stale snapshot</Badge>}
+      </div>
+      {freshness === 'stale' && (
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          Live providers are unavailable. This table is the last saved snapshot, not a current standings feed.
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { icon: Star, label: 'Teams', value: totalTeams, color: 'text-primary' },
-          { icon: TrendingUp, label: 'Total Goals', value: totalGoals, color: 'text-emerald-400' },
-          { icon: Zap, label: 'Avg Goals/Match', value: avgGoals, color: 'text-cyan-400' },
+          { icon: Star, label: 'Teams', value: totalTeams || '—', color: 'text-primary' },
+          { icon: TrendingUp, label: 'Total Goals', value: totalTeams ? totalGoals : '—', color: 'text-emerald-400' },
+          { icon: Zap, label: 'Avg Goals/Match', value: totalPlayed ? avgGoals : '—', color: 'text-cyan-400' },
           { icon: Trophy, label: 'Leader', value: topTeam?.team?.split(' ').slice(-1)[0] || '—', color: 'text-amber-400' },
         ].map(s => (
           <Card key={s.label} className="rounded-lg border border-border bg-card rounded-xl"><CardContent className="flex items-center gap-3 p-4">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/50"><s.icon className={cn('size-4', s.color)} /></div>
-            <div><p className="text-lg font-bold leading-tight truncate">{s.value}</p><div className="flex items-center gap-1"><p className="text-[10px] text-muted-foreground">{s.label}</p><StatusBadge variant="dataclass" value="REAL" /></div></div>
+            <div><p className="text-lg font-bold leading-tight truncate">{s.value}</p><div className="flex items-center gap-1"><p className="text-[10px] text-muted-foreground">{s.label}</p><StatusBadge variant="dataclass" value={totalTeams ? 'REAL' : 'MISSING'} /></div></div>
           </CardContent></Card>
         ))}
       </div>
@@ -198,7 +218,7 @@ export default function TournamentView() {
             <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
               <Trophy className="mb-3 size-10 opacity-30" />
               <p className="text-sm font-medium">No standings data available</p>
-              <p className="text-xs mt-1">Try selecting a different league</p>
+              <p className="text-xs mt-1">No current provider feed or usable saved snapshot is available.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
