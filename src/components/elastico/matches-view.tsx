@@ -333,6 +333,7 @@ export default function MatchesView() {
   const [viewState, setViewState] = useState<ViewState>('loading')
   const [errorMsg, setErrorMsg] = useState('')
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
+  const [dataSource, setDataSource] = useState('')
 
   const selectMatch = useElasticoStore((s) => s.selectMatch)
   const setView = useElasticoStore((s) => s.setView)
@@ -394,11 +395,13 @@ export default function MatchesView() {
       }
 
       setMatches(filtered)
+      setDataSource(typeof data.source === 'string' ? data.source : 'football-data.org')
       setViewState(filtered.length > 0 ? 'success' : 'empty')
       setLastRefresh(new Date())
     } catch (err) {
       console.error('[MatchesView] Fetch failed:', err)
       setErrorMsg(err instanceof Error ? err.message : 'Unknown error')
+      setDataSource('')
       setViewState('error')
       setMatches([])
     }
@@ -429,9 +432,9 @@ export default function MatchesView() {
 
   const handleMatchClick = useCallback(
     (matchId: string) => {
-      // football-data.org normalization already prefixes IDs with "fd:".
-      // Avoid double-prefixing (fd:fd:<id>), which breaks match-detail lookup.
-      selectMatch(matchId.startsWith('fd:') ? matchId : `fd:${matchId}`)
+      // Preserve source-qualified IDs so Match Detail uses the correct provider.
+      // ESPN IDs must not be rewritten as football-data.org IDs.
+      selectMatch(matchId.startsWith('fd:') || matchId.startsWith('espn:') ? matchId : `fd:${matchId}`)
     },
     [selectMatch],
   )
@@ -472,7 +475,7 @@ export default function MatchesView() {
             <span className="text-[11px] text-muted-foreground">
               {sortedMatches.length} match{sortedMatches.length !== 1 ? 'es' : ''}
             </span>
-            <span className="source-badge">football-data.org</span>
+            <span className="source-badge">{dataSource === 'espn' ? 'ESPN' : dataSource || 'football-data.org'}</span>
           </div>
           {lastRefresh && (
             <span className="text-[10px] text-muted-foreground/50">
