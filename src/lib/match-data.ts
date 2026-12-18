@@ -10,7 +10,10 @@ export function normalizeMatchScores(
   status: string | null | undefined,
 ): { home: number | null; away: number | null } {
   const normalizedStatus = (status || '').toLowerCase()
+  const home = parseOptionalScore(homeValue)
+  const away = parseOptionalScore(awayValue)
   const isUpcoming = ['upcoming', 'scheduled', 'timed', 'status_scheduled', 'ns', 'not started'].includes(normalizedStatus)
-  if (isUpcoming) return { home: null, away: null }
-  return { home: parseOptionalScore(homeValue), away: parseOptionalScore(awayValue) }
+  const isUnplayedCancelledFixture = ['postponed', 'cancelled', 'suspended', 'abandoned'].includes(normalizedStatus) && home === 0 && away === 0
+  if (isUpcoming || isUnplayedCancelledFixture) return { home: null, away: null }
+  return { home, away }
 }
