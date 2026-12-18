@@ -1,3 +1,5 @@
+import { normalizeMatchScores, parseOptionalScore } from '@/lib/match-data'
+import { isTeamStatsFresh } from '@/lib/team-freshness'
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchAllLiveScores, ESPN_LEAGUES } from '@/lib/football-data'
 import { db } from '@/lib/db'
@@ -49,20 +51,30 @@ function normalizeStatus(status: string | null | undefined): string {
 }
 
 function mapDbMatch(m: any, homeAnalytics?: any, awayAnalytics?: any) {
-  const teamMap = (t: any, analytics?: any) => ({
-    id: t.id, name: t.name, code: t.code || '', logo: t.logo,
-    primaryColor: t.primaryColor, secondaryColor: t.secondaryColor,
-    eloRating: t.eloRating ?? 1500, form: '',
-    wins: t.wins ?? 0, draws: t.draws ?? 0, losses: t.losses ?? 0,
-    goalsFor: t.goalsFor ?? 0, goalsAgainst: t.goalsAgainst ?? 0,
-    xgPerGame: analytics?.xgPerGame ?? null,
-    xgaPerGame: analytics?.xgaPerGame ?? null,
-    xgTruthClass: analytics?.truthClass ?? null,
-    xgSource: analytics?.source ?? null,
-    xgFreshness: analytics?.dataFreshness ?? null,
-    possession: t.possession ?? null, passAccuracy: t.passAccuracy ?? null, pressIntensity: t.pressIntensity ?? null,
-  })
+  const teamMap = (t: any, analytics?: any) => {
+    const played = (t.wins ?? 0) + (t.draws ?? 0) + (t.losses ?? 0)
+    const recordFresh = played > 0 && isTeamStatsFresh(t.lastSyncedAt)
+    const xgFresh = analytics?.syncedAt ? isTeamStatsFresh(analytics.syncedAt) : false
+    return {
+      id: t.id, name: t.name, code: t.code || '', logo: t.logo,
+      primaryColor: t.primaryColor, secondaryColor: t.secondaryColor,
+      eloRating: null, form: null,
+      wins: recordFresh ? t.wins : null,
+      draws: recordFresh ? t.draws : null,
+      losses: recordFresh ? t.losses : null,
+      goalsFor: recordFresh ? t.goalsFor : null,
+      goalsAgainst: recordFresh ? t.goalsAgainst : null,
+      xgPerGame: analytics?.xgPerGame ?? null,
+      xgaPerGame: analytics?.xgaPerGame ?? null,
+      xgTruthClass: analytics?.truthClass ?? null,
+      xgSource: analytics?.source ?? null,
+      xgFreshness: analytics ? (xgFresh ? analytics.dataFreshness || 'CURRENT' : 'STALE') : 'MISSING',
+      possession: t.possession ?? null, passAccuracy: t.passAccuracy ?? null, pressIntensity: t.pressIntensity ?? null,
+    }
+  }
 
+  const status = normalizeStatus(m.status)
+  const scores = normalizeMatchScores(m.homeScore, m.awayScore, status)
   return {
     id: m.id,
     externalId: m.externalId,
@@ -71,11 +83,11 @@ function mapDbMatch(m: any, homeAnalytics?: any, awayAnalytics?: any) {
     stage: m.round || '',
     group: null,
     date: m.date?.toISOString?.() || null,
-    status: normalizeStatus(m.status),
+    status,
     minute: m.minute,
     venue: m.venue,
-    homeScore: m.homeScore ?? 0,
-    awayScore: m.awayScore ?? 0,
+    homeScore: scores.home,
+    awayScore: scores.away,
     halfTimeHome: m.halfTimeHome,
     halfTimeAway: m.halfTimeAway,
     homeXg: m.homeXg ?? null,
@@ -86,15 +98,15 @@ function mapDbMatch(m: any, homeAnalytics?: any, awayAnalytics?: any) {
     awayXgTruthClass: m.awayXgTruthClass ?? null,
     possessionHome: m.possessionHome ?? null,
     possessionAway: m.possessionAway ?? null,
-    shotsHome: m.shotsHome ?? 0,
-    shotsAway: m.shotsAway ?? 0,
-    shotsOnTargetHome: m.shotsOnTargetHome ?? 0,
-    shotsOnTargetAway: m.shotsOnTargetAway ?? 0,
-    cornersHome: m.cornersHome ?? 0,
-    cornersAway: m.cornersAway ?? 0,
+    shotsHome: m.shotsHome ?? null,
+    shotsAway: m.shotsAway ?? null,
+    shotsOnTargetHome: m.shotsOnTargetHome ?? null,
+    shotsOnTargetAway: m.shotsOnTargetAway ?? null,
+    cornersHome: m.cornersHome ?? null,
+    cornersAway: m.cornersAway ?? null,
     homeWinProb: null, drawProb: null, awayWinProb: null,
-    homeEloBefore: m.homeTeam?.eloRating ?? null,
-    awayEloBefore: m.awayTeam?.eloRating ?? null,
+    homeEloBefore: null,
+    awayEloBefore: null,
     isSimulated: false,
     homeTeam: teamMap(m.homeTeam, homeAnalytics),
     awayTeam: teamMap(m.awayTeam, awayAnalytics),
@@ -275,11 +287,11 @@ export async function GET(
         const teamFromEspn = (t: any) => ({
           id: t.id, name: t.name, code: t.abbreviation || '', logo: t.logo,
           primaryColor: t.color || '#00e676', secondaryColor: '#ffffff',
-          eloRating: 1500, form: '',
-          wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0,
+          eloRating: null, form: null,
+          wins: null, draws: null, losses: null, goalsFor: null, goalsAgainst: null,
           xgPerGame: null, xgaPerGame: null,
           xgTruthClass: 'MISSING',
-          xgSource: null, xgFreshness: null,
+          xgSource: null, xgFreshness: 'MISSING',
           possession: null, passAccuracy: null, pressIntensity: null,
         })
         const matchData = {
@@ -295,8 +307,8 @@ export async function GET(
           homeXgSource: null, awayXgSource: null,
           homeXgTruthClass: 'MISSING', awayXgTruthClass: 'MISSING',
           possessionHome: null, possessionAway: null,
-          shotsHome: 0, shotsAway: 0, shotsOnTargetHome: 0, shotsOnTargetAway: 0,
-          cornersHome: 0, cornersAway: 0,
+          shotsHome: null, shotsAway: null, shotsOnTargetHome: null, shotsOnTargetAway: null,
+          cornersHome: null, cornersAway: null,
           homeWinProb: null, drawProb: null, awayWinProb: null,
           homeEloBefore: null, awayEloBefore: null, isSimulated: false,
           homeTeam: teamFromEspn(espnMatch.homeTeam),
@@ -337,30 +349,32 @@ export async function GET(
         const teamFromEspn = (c: any) => ({
           id: c.team?.id || '', name: c.team?.displayName || 'Unknown', code: c.team?.abbreviation || '',
           logo: c.team?.logo || '', primaryColor: c.team?.color || '#00e676', secondaryColor: '#ffffff',
-          eloRating: 1500, form: '', wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0,
-          xgPerGame: null, xgaPerGame: null, xgTruthClass: 'MISSING', xgSource: null, xgFreshness: null,
+          eloRating: null, form: null, wins: null, draws: null, losses: null, goalsFor: null, goalsAgainst: null,
+          xgPerGame: null, xgaPerGame: null, xgTruthClass: 'MISSING', xgSource: null, xgFreshness: 'MISSING',
           possession: null, passAccuracy: null, pressIntensity: null,
         })
         const statusDetail = comp.status?.type?.detail || ''
         const minuteMatch = statusDetail.match(/(\d+)\s*'/)
+        const status = normalizeStatus(comp.status?.type?.name)
+        const scores = normalizeMatchScores(parseOptionalScore(home.score), parseOptionalScore(away.score), status)
         const matchData = {
           id: rawExternalId,
           competition: comp.name || r.value.header?.name || '',
           competitionCode: '', stage: '', group: null,
           date: r.value.header?.date || comp.startDate || null,
-          status: normalizeStatus(comp.status?.type?.name), minute: minuteMatch ? parseInt(minuteMatch[1]) : undefined,
+          status, minute: minuteMatch ? parseInt(minuteMatch[1]) : undefined,
           venue: comp.venue?.fullName || '',
-          homeScore: parseInt(home.score) || 0, awayScore: parseInt(away.score) || 0,
+          homeScore: scores.home, awayScore: scores.away,
           halfTimeHome: null, halfTimeAway: null,
           homeXg: null, awayXg: null, homeXgSource: null, awayXgSource: null,
           homeXgTruthClass: 'MISSING', awayXgTruthClass: 'MISSING',
           possessionHome: null, possessionAway: null,
-          shotsHome: parseInt(home.statistics?.find((s: any) => s.name === 'shotsTotal')?.displayValue) || 0,
-          shotsAway: parseInt(away.statistics?.find((s: any) => s.name === 'shotsTotal')?.displayValue) || 0,
-          shotsOnTargetHome: parseInt(home.statistics?.find((s: any) => s.name === 'shotsOnTarget')?.displayValue) || 0,
-          shotsOnTargetAway: parseInt(away.statistics?.find((s: any) => s.name === 'shotsOnTarget')?.displayValue) || 0,
-          cornersHome: parseInt(home.statistics?.find((s: any) => s.name === 'cornersTotal')?.displayValue) || 0,
-          cornersAway: parseInt(away.statistics?.find((s: any) => s.name === 'cornersTotal')?.displayValue) || 0,
+          shotsHome: parseOptionalScore(home.statistics?.find((s: any) => s.name === 'shotsTotal')?.displayValue),
+          shotsAway: parseOptionalScore(away.statistics?.find((s: any) => s.name === 'shotsTotal')?.displayValue),
+          shotsOnTargetHome: parseOptionalScore(home.statistics?.find((s: any) => s.name === 'shotsOnTarget')?.displayValue),
+          shotsOnTargetAway: parseOptionalScore(away.statistics?.find((s: any) => s.name === 'shotsOnTarget')?.displayValue),
+          cornersHome: parseOptionalScore(home.statistics?.find((s: any) => s.name === 'cornersTotal')?.displayValue),
+          cornersAway: parseOptionalScore(away.statistics?.find((s: any) => s.name === 'cornersTotal')?.displayValue),
           homeWinProb: null, drawProb: null, awayWinProb: null, homeEloBefore: null, awayEloBefore: null,
           isSimulated: false,
           homeTeam: teamFromEspn(home), awayTeam: teamFromEspn(away),

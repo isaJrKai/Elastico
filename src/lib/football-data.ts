@@ -1,3 +1,4 @@
+import { normalizeMatchScores, parseOptionalScore } from '@/lib/match-data'
 /**
  * ELASTICO — ESPN Football Data Service (Extended)
  *
@@ -56,8 +57,8 @@ export interface ESPNMatch {
   id: string
   homeTeam: ESPNTeam
   awayTeam: ESPNTeam
-  homeScore: number
-  awayScore: number
+  homeScore: number | null
+  awayScore: number | null
   status: string
   date: string
   venue: string
@@ -139,8 +140,8 @@ export interface ESPNPlayByPlay {
   text: string
   team: string
   playerName: string
-  homeScore: number
-  awayScore: number
+  homeScore: number | null
+  awayScore: number | null
 }
 
 // ── Status Mapping ────────────────────────────────────────────────────────────
@@ -210,8 +211,8 @@ async function fetchScoreboard(league: string): Promise<ESPNMatch[]> {
         logo: away.team?.logo || '',
         color: away.team?.color || '#ffffff',
       },
-      homeScore: parseInt(home.score) || 0,
-      awayScore: parseInt(away.score) || 0,
+      homeScore: normalizeMatchScores(home.score, away.score, mapStatus(comp.status?.type?.name || 'STATUS_SCHEDULED')).home,
+      awayScore: normalizeMatchScores(home.score, away.score, mapStatus(comp.status?.type?.name || 'STATUS_SCHEDULED')).away,
       status: comp.status?.type?.name || 'STATUS_SCHEDULED',
       date: event.date || '',
       venue: comp.venue?.fullName || '',
@@ -264,8 +265,8 @@ export async function fetchDateScores(dateStr: string, leagueCode?: string): Pro
         id: event.id?.toString() || '',
         homeTeam: { id: home.team?.id || '', name: home.team?.displayName || '?', abbreviation: home.team?.abbreviation || '?', logo: home.team?.logo || '', color: home.team?.color || '#00e676' },
         awayTeam: { id: away.team?.id || '', name: away.team?.displayName || '?', abbreviation: away.team?.abbreviation || '?', logo: away.team?.logo || '', color: away.team?.color || '#fff' },
-        homeScore: parseInt(home.score) || 0,
-        awayScore: parseInt(away.score) || 0,
+        homeScore: normalizeMatchScores(home.score, away.score, mapStatus(comp.status?.type?.name || 'STATUS_SCHEDULED')).home,
+        awayScore: normalizeMatchScores(home.score, away.score, mapStatus(comp.status?.type?.name || 'STATUS_SCHEDULED')).away,
         status: comp.status?.type?.name || 'STATUS_SCHEDULED',
         date: event.date || '',
         venue: comp.venue?.fullName || '',
@@ -478,8 +479,8 @@ export async function fetchPlayByPlay(leagueCode: string, eventId: string): Prom
       text: play.text || '',
       team: play.competitor?.team?.abbreviation || '',
       playerName: play.athlete?.displayName || '',
-      homeScore: play.competitor?.score !== undefined ? parseInt(play.competitor.score) || 0 : play.homeScore || 0,
-      awayScore: play.awayScore || 0,
+      homeScore: parseOptionalScore(play.competitor?.score ?? play.homeScore),
+      awayScore: parseOptionalScore(play.awayScore),
     }
   })
 }

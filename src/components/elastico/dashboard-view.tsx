@@ -157,11 +157,11 @@ function LiveTicker() {
               size="xs"
             />
             <span className="text-xs font-semibold tabular-nums text-foreground">
-              {m.homeScore ?? 0}
+              {m.homeScore ?? '—'}
             </span>
             <span className="text-[10px] text-muted-foreground">-</span>
             <span className="text-xs font-semibold tabular-nums text-foreground">
-              {m.awayScore ?? 0}
+              {m.awayScore ?? '—'}
             </span>
             <TeamCrest
               code={m.awayTeam?.abbreviation || ''}
@@ -200,8 +200,8 @@ function FeaturedMatchPanel() {
         id: espnLive.id,
         homeTeam: espnLive.homeTeam,
         awayTeam: espnLive.awayTeam,
-        homeScore: espnLive.homeScore ?? 0,
-        awayScore: espnLive.awayScore ?? 0,
+        homeScore: espnLive.homeScore ?? null,
+        awayScore: espnLive.awayScore ?? null,
         competition: espnLive.competition,
         status: 'live' as const,
         source: 'espn',
@@ -235,8 +235,8 @@ function FeaturedMatchPanel() {
         id: espnUpcoming.id,
         homeTeam: espnUpcoming.homeTeam,
         awayTeam: espnUpcoming.awayTeam,
-        homeScore: espnUpcoming.homeScore ?? 0,
-        awayScore: espnUpcoming.awayScore ?? 0,
+        homeScore: espnUpcoming.homeScore ?? null,
+        awayScore: espnUpcoming.awayScore ?? null,
         competition: espnUpcoming.competition,
         status: mappedStatus as 'live' | 'upcoming',
         source: 'espn',
@@ -251,8 +251,8 @@ function FeaturedMatchPanel() {
         id: espnFinished.id,
         homeTeam: espnFinished.homeTeam,
         awayTeam: espnFinished.awayTeam,
-        homeScore: espnFinished.homeScore ?? 0,
-        awayScore: espnFinished.awayScore ?? 0,
+        homeScore: espnFinished.homeScore ?? null,
+        awayScore: espnFinished.awayScore ?? null,
         competition: espnFinished.competition,
         status: 'finished' as const,
         source: 'espn',
@@ -390,11 +390,11 @@ function FeaturedMatchPanel() {
               <>
                 <div className="flex items-center justify-center gap-2">
                   <span className="text-3xl font-black tabular-nums text-foreground">
-                    {featured.homeScore}
+                    {featured.homeScore ?? '—'}
                   </span>
                   <span className="text-lg text-muted-foreground/50">:</span>
                   <span className="text-3xl font-black tabular-nums text-foreground">
-                    {featured.awayScore}
+                    {featured.awayScore ?? '—'}
                   </span>
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wider">

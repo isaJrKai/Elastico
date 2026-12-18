@@ -1,3 +1,4 @@
+import { normalizeMatchScores } from '@/lib/match-data'
 /**
  * ELASTICO — Football-Data.org Service
  *
@@ -253,6 +254,8 @@ export function mapFDStatus(fdStatus: string): string {
 
 /** Map football-data.org match to a normalized format */
 export function normalizeFDMatch(m: FDMatch) {
+  const status = mapFDStatus(m.status)
+  const scores = normalizeMatchScores(m.score?.fullTime?.home, m.score?.fullTime?.away, status)
   return {
     id: `fd:${m.id}`,
     competition: m.competition?.name || 'Unknown',
@@ -272,12 +275,12 @@ export function normalizeFDMatch(m: FDMatch) {
       logo: m.awayTeam?.crest || '',
       color: '#ffffff',
     },
-    homeScore: m.score?.fullTime?.home ?? 0,
-    awayScore: m.score?.fullTime?.away ?? 0,
+    homeScore: scores.home,
+    awayScore: scores.away,
     halfTimeHome: m.score?.halfTime?.home ?? null,
     halfTimeAway: m.score?.halfTime?.away ?? null,
     winner: m.score?.winner || null,
-    status: mapFDStatus(m.status),
+    status,
     date: m.utcDate,
     matchday: m.matchday,
     odds: m.odds ? {
