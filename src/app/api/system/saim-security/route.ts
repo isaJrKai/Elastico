@@ -9,11 +9,6 @@ import crypto from 'crypto'
 
 // ── File Discovery ─────────────────────────────────────────────────────────────
 
-const CRITICAL_DIRECTORIES = [
-  'src/app/api',
-  'src/lib',
-]
-
 interface FileEntry {
   path: string
   hash: string
