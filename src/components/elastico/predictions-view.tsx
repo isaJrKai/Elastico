@@ -72,8 +72,6 @@ interface ComputePrediction {
   awayScore: number | null
   status: string
   date: string
-  ensemble: { homeWin: number; draw: number; awayWin: number }
-  elo: { home: number; draw: number; away: number; expHome: string; expAway: string }
   poisson: { home: number; draw: number; away: number; over25: number; btts: number }
   dixonColes: { home: number; draw: number; away: number }
   overUnder25: number
@@ -526,7 +524,7 @@ export default function PredictionsView() {
             </div>
             <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">
-                Experimental ELO + Poisson + Dixon-Coles baseline. It is not trained, calibrated or independently validated; displayed percentages are exploratory outputs, not calibrated probabilities.
+                Experimental goal-rate Poisson baseline using recent sourced team records. It is not calibrated or independently validated; displayed percentages are exploratory estimates, not calibrated probabilities.
               </p>
               <p className="text-[10px] text-muted-foreground/70">
                 Fixture feed: {computeSource || 'not available'} · Model status: {computeModelStatus || 'not reported'}
@@ -580,7 +578,7 @@ export default function PredictionsView() {
                       <TableHead className="text-[10px] text-center">Draw %</TableHead>
                       <TableHead className="text-[10px] text-center">Away %</TableHead>
                       <TableHead className="text-[10px] text-center hidden sm:table-cell">Score</TableHead>
-                      <TableHead className="text-[10px] text-center hidden md:table-cell">xG</TableHead>
+                      <TableHead className="text-[10px] text-center hidden md:table-cell">Exp. goals</TableHead>
                       <TableHead className="text-[10px] text-center hidden lg:table-cell">O2.5</TableHead>
                       <TableHead className="text-[10px] text-center hidden lg:table-cell">BTTS</TableHead>
                     </TableRow>
@@ -597,9 +595,9 @@ export default function PredictionsView() {
                             </span>
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.ensemble.homeWin}%</TableCell>
-                        <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.ensemble.draw}%</TableCell>
-                        <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.ensemble.awayWin}%</TableCell>
+                        <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.poisson.home}%</TableCell>
+                        <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.poisson.draw}%</TableCell>
+                        <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.poisson.away}%</TableCell>
                         <TableCell className="text-xs py-2 text-center tabular-nums hidden sm:table-cell text-muted-foreground">{p.mostLikelyScore}</TableCell>
                         <TableCell className="text-xs py-2 text-center tabular-nums hidden md:table-cell text-muted-foreground">{p.expectedGoals.total}</TableCell>
                         <TableCell className="text-xs py-2 text-center tabular-nums hidden lg:table-cell text-muted-foreground">{p.overUnder25}%</TableCell>
@@ -762,7 +760,7 @@ export default function PredictionsView() {
           </div>
           <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">
-                Experimental ELO + Poisson + Dixon-Coles baseline. It is not trained, calibrated or independently validated; displayed percentages are exploratory outputs, not calibrated probabilities.
+                Experimental goal-rate Poisson baseline using recent sourced team records. It is not calibrated or independently validated; displayed percentages are exploratory estimates, not calibrated probabilities.
               </p>
               <p className="text-[10px] text-muted-foreground/70">
                 Fixture feed: {computeSource || 'not available'} · Model status: {computeModelStatus || 'not reported'}
@@ -816,7 +814,7 @@ export default function PredictionsView() {
                     <TableHead className="text-[10px] text-center">Draw %</TableHead>
                     <TableHead className="text-[10px] text-center">Away %</TableHead>
                     <TableHead className="text-[10px] text-center hidden sm:table-cell">Score</TableHead>
-                    <TableHead className="text-[10px] text-center hidden md:table-cell">xG</TableHead>
+                    <TableHead className="text-[10px] text-center hidden md:table-cell">Exp. goals</TableHead>
                     <TableHead className="text-[10px] text-center hidden lg:table-cell">O2.5</TableHead>
                     <TableHead className="text-[10px] text-center hidden lg:table-cell">BTTS</TableHead>
                   </TableRow>
@@ -833,9 +831,9 @@ export default function PredictionsView() {
                             </span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.ensemble.homeWin}%</TableCell>
-                      <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.ensemble.draw}%</TableCell>
-                      <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.ensemble.awayWin}%</TableCell>
+                      <TableCell className="text-xs py-2 text-center font-bold text-emerald-400">{p.poisson.home}%</TableCell>
+                      <TableCell className="text-xs py-2 text-center font-bold text-amber-400">{p.poisson.draw}%</TableCell>
+                      <TableCell className="text-xs py-2 text-center font-bold text-red-400">{p.poisson.away}%</TableCell>
                       <TableCell className="text-xs py-2 text-center tabular-nums hidden sm:table-cell text-muted-foreground">{p.mostLikelyScore}</TableCell>
                       <TableCell className="text-xs py-2 text-center tabular-nums hidden md:table-cell text-muted-foreground">{p.expectedGoals.total}</TableCell>
                       <TableCell className="text-xs py-2 text-center tabular-nums hidden lg:table-cell text-muted-foreground">{p.overUnder25}%</TableCell>
