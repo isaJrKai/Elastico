@@ -132,9 +132,20 @@ async function understatFetch(url: string, label: string): Promise<any | null> {
       return null
     }
 
-    const data = await res.json()
+    // The upstream endpoint can return an HTML challenge page with HTTP 200.
+    // Parse the body explicitly so a non-JSON response becomes a controlled
+    // provider miss rather than an unhandled SyntaxError in the sync pipeline.
+    const body = await res.text()
+    let data: any
+    try {
+      data = JSON.parse(body)
+    } catch {
+      const contentType = res.headers.get('content-type') || 'unknown content type'
+      console.warn(`[Understat] ${label}: expected JSON, received non-JSON response (${contentType})`)
+      return null
+    }
 
-    // Cache successful responses
+    // Cache successful JSON responses only.
     fetchCache.set(url, { data, ts: Date.now() })
     return data
   } catch (err) {
