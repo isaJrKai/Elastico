@@ -452,9 +452,9 @@ export default function MatchDetailView() {
                 ) : (
                   <>
                     <div className="flex items-center gap-3">
-                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore != null && match.awayScore != null && match.homeScore > match.awayScore && isFinished && 'text-primary')}{match.homeScore ?? '—'}</span>
+                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore != null && match.awayScore != null && match.homeScore > match.awayScore && isFinished && 'text-primary')}>{match.homeScore ?? '—'}</span>
                       <span className="text-2xl text-muted-foreground font-light">:</span>
-                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore != null && match.awayScore != null && match.awayScore > match.homeScore && isFinished && 'text-primary')}{match.awayScore ?? '—'}</span>
+                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore != null && match.awayScore != null && match.awayScore > match.homeScore && isFinished && 'text-primary')}>{match.awayScore ?? '—'}</span>
                     </div>
                     <div className="flex items-center justify-center gap-3 mt-1">
                       <div className="flex items-center gap-1.5">
