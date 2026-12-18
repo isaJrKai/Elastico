@@ -290,7 +290,8 @@ export const useElasticoStore = create<ElasticoStore>()((set, get) => ({
       localStorage.removeItem('elastico_token')
       localStorage.removeItem('elastico_user')
     }
-    set({ user, token: null, isAuthenticated: user !== null })
+    // Compatibility marker only: never a credential. The HttpOnly cookie authenticates requests.
+    set({ user, token: user ? 'cookie-session' : null, isAuthenticated: user !== null })
   },
 
   logout: () => {
