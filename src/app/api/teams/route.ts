@@ -16,6 +16,17 @@ function normalizeTeamName(value: string): string {
   return value.toLowerCase().replace(/\b(fc|afc|cf|club)\b/g, '').replace(/[^a-z0-9]/g, '')
 }
 
+type TeamApiRecord = {
+  id: string; externalId: string | null; name: string; code: string; logo: string
+  primaryColor: string; secondaryColor: string; country: string; league: string; leagueCode: string
+  eloRating: number | null; wins: number | null; draws: number | null; losses: number | null
+  goalsFor: number | null; goalsAgainst: number | null; played: number | null; points: number | null
+  playerCount: number; source: string; statsSource: string; statsFreshness: 'CURRENT' | 'STALE' | 'MISSING'
+  lastSyncedAt: string | null; xgPerGame: number | null; xgaPerGame: number | null; npxGPerGame: number | null
+  xgTruthClass: string | null; xgSource: string | null; xgFreshness: string; xgSyncedAt: string | null
+  form: string | null; possession: number | null; passAccuracy: number | null; pressIntensity: number | null; style: string | null
+}
+
 function statsFreshness(value: string): 'CURRENT' | 'STALE' | 'MISSING' {
   if (value === 'fresh' || value === 'provider-fetched') return 'CURRENT'
   if (value === 'stale') return 'STALE'
@@ -59,8 +70,8 @@ export async function GET(req: NextRequest) {
     const currentStats = statsFreshness(snapshot.freshness)
     const lastSyncedAt = snapshot.lastUpdatedAt || snapshot.fetchedAt || null
 
-    const teams = snapshot.standings.length > 0
-      ? snapshot.standings.map(row => {
+    const teams: TeamApiRecord[] = snapshot.standings.length > 0
+      ? snapshot.standings.map((row): TeamApiRecord => {
           const canonical = canonicalByName.get(normalizeTeamName(row.team)) ||
             (row.code ? canonicalByCode.get(row.code.toUpperCase()) : undefined)
           const legacy = legacyByName.get(normalizeTeamName(canonical?.displayName || row.team))
@@ -99,7 +110,7 @@ export async function GET(req: NextRequest) {
             possession: null, passAccuracy: null, pressIntensity: null, style: null,
           }
         })
-      : canonicalTeams.map(canonical => {
+      : canonicalTeams.map((canonical): TeamApiRecord => {
           const legacy = legacyByName.get(normalizeTeamName(canonical.displayName))
           const analytic = canonical.analytics[0]
           const played = legacy ? legacy.wins + legacy.draws + legacy.losses : 0
@@ -137,7 +148,7 @@ export async function GET(req: NextRequest) {
             xgSource: analytic?.source ?? null,
             xgFreshness: analytic ? (xgIsFresh ? analytic.dataFreshness || 'CURRENT' : 'STALE') : 'MISSING',
             xgSyncedAt: analytic?.syncedAt?.toISOString() || null,
-            form: recordFresh ? legacy?.form || null : null,
+            form: null,
             possession: null, passAccuracy: null, pressIntensity: null, style: null,
           }
         })
@@ -150,7 +161,7 @@ export async function GET(req: NextRequest) {
 
     if (filtered.length === 0 && canonicalTeams.length === 0) {
       const espnTeams = await fetchTeams(league)
-      filtered = espnTeams.map(team => ({
+      filtered = espnTeams.map((team): TeamApiRecord => ({
         id: `espn-team-${team.id}`, externalId: String(team.id),
         name: team.name, code: team.abbreviation || '',
         logo: team.logo || '', primaryColor: team.color || '#0B2E24',
