@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     const response = NextResponse.json({ user: toPublicUser(user) }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
     response.cookies.set('elastico_session', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: false, // This endpoint is disabled in production.
       sameSite: 'lax',
       path: '/',
       maxAge: 7 * 24 * 60 * 60,
