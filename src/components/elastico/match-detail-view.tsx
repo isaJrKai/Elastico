@@ -220,7 +220,7 @@ export default function MatchDetailView() {
     const xgStr = hXg != null && aXg != null
       ? `xG: ${hXg.toFixed(1)} - ${aXg.toFixed(1)}`
       : 'xG: N/A (data not available)'
-    const text = `${match.homeTeam?.name} ${match.homeScore} - ${match.awayScore} ${match.awayTeam?.name}\n${match.competition} · ${match.stage}\n${xgStr}\n\n— ELASTICO Analytics`
+    const text = `${match.homeTeam?.name} ${match.homeScore ?? '—'} - ${match.awayScore ?? '—'} ${match.awayTeam?.name}\n${match.competition} · ${match.stage}\n${xgStr}\n\n— ELASTICO Analytics`
     navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) })
   }, [match])
 
@@ -229,7 +229,7 @@ export default function MatchDetailView() {
     setAiLoading(true)
     fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ message: `Analyze the match ${match.homeTeam?.name} vs ${match.awayTeam?.name}. Score: ${match.homeScore}-${match.awayScore}. xG: ${match.homeXg ?? 'unavailable'}-${match.awayXg ?? 'unavailable'}. Treat unavailable metrics as missing evidence; do not infer values.`, matchId: selectedMatchId }),
+      body: JSON.stringify({ message: `Analyze the match ${match.homeTeam?.name} vs ${match.awayTeam?.name}. Score: ${match.homeScore ?? 'unavailable'}-${match.awayScore ?? 'unavailable'}. xG: ${match.homeXg ?? 'unavailable'}-${match.awayXg ?? 'unavailable'}. Treat unavailable metrics as missing evidence; do not infer values.`, matchId: selectedMatchId }),
     }).then(() => { setView('ai-chat'); setAiLoading(false) }).catch((err) => { console.error('[MatchDetail] AI analysis request failed:', err); setAiLoading(false) })
   }, [match, token, selectedMatchId, setView])
 
@@ -452,9 +452,9 @@ export default function MatchDetailView() {
                 ) : (
                   <>
                     <div className="flex items-center gap-3">
-                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore > match.awayScore && isFinished && 'text-primary')}>{match.homeScore}</span>
+                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore != null && match.awayScore != null && match.homeScore > match.awayScore && isFinished && 'text-primary')}{match.homeScore ?? '—'}</span>
                       <span className="text-2xl text-muted-foreground font-light">:</span>
-                      <span className={cn('text-5xl font-black tabular-nums', match.awayScore > match.homeScore && isFinished && 'text-primary')}>{match.awayScore}</span>
+                      <span className={cn('text-5xl font-black tabular-nums', match.homeScore != null && match.awayScore != null && match.awayScore > match.homeScore && isFinished && 'text-primary')}{match.awayScore ?? '—'}</span>
                     </div>
                     <div className="flex items-center justify-center gap-3 mt-1">
                       <div className="flex items-center gap-1.5">
