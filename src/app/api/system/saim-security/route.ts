@@ -7,26 +7,6 @@ import { readdir, readFile } from 'fs/promises'
 import path from 'path'
 import crypto from 'crypto'
 
-// ── Discord Alert Dispatch ────────────────────────────────────────────────────
-
-async function dispatchDiscordAlert(message: string): Promise<void> {
-  const webhookUrl = process.env.DISCORD_WEBHOOK_URL
-  if (!webhookUrl) return
-
-  try {
-    await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        content: `🛡️ **SAIM Security Alert**\n${message}`,
-        username: 'ELASTICO SAIM',
-      }),
-    })
-  } catch {
-    // Silently fail — security alerts are non-blocking
-  }
-}
-
 // ── File Discovery ─────────────────────────────────────────────────────────────
 
 const CRITICAL_DIRECTORIES = [
@@ -39,30 +19,37 @@ interface FileEntry {
   hash: string
 }
 
-async function discoverCriticalFiles(): Promise<string[]> {
-  const projectRoot = process.cwd()
-  const files: string[] = []
+interface DiscoveredFile {
+  relativePath: string
+  absolutePath: string
+}
 
-  for (const dir of CRITICAL_DIRECTORIES) {
-    const fullPath = path.join(projectRoot, dir)
+async function discoverCriticalFiles(): Promise<DiscoveredFile[]> {
+  const projectRoot = process.cwd()
+  const files: DiscoveredFile[] = []
+  // Keep root paths statically scoped so Next.js can trace only these folders.
+  const apiRoot = path.join(projectRoot, 'src', 'app', 'api')
+  const libRoot = path.join(projectRoot, 'src', 'lib')
+
+  for (const fullPath of [apiRoot, libRoot]) {
     try {
       await collectFilesRecursive(fullPath, files, projectRoot)
     } catch {
-      // Directory may not exist — skip
+      // Directory may not exist in this deployment — skip.
     }
   }
 
   return files
 }
 
-async function collectFilesRecursive(dirPath: string, files: string[], rootPath: string): Promise<void> {
+async function collectFilesRecursive(dirPath: string, files: DiscoveredFile[], rootPath: string): Promise<void> {
   const entries = await readdir(dirPath, { withFileTypes: true })
   for (const entry of entries) {
     const fullPath = path.join(dirPath, entry.name)
     if (entry.isDirectory()) {
       await collectFilesRecursive(fullPath, files, rootPath)
     } else if (entry.isFile() && (entry.name.endsWith('.ts') || entry.name.endsWith('.js'))) {
-      files.push(path.relative(rootPath, fullPath))
+      files.push({ relativePath: path.relative(rootPath, fullPath), absolutePath: fullPath })
     }
   }
 }
@@ -75,17 +62,15 @@ async function calculateFileHash(absolutePath: string): Promise<string> {
 }
 
 async function hashAllFiles(): Promise<FileEntry[]> {
-  const projectRoot = process.cwd()
-  const filePaths = await discoverCriticalFiles()
+  const discoveredFiles = await discoverCriticalFiles()
   const results: FileEntry[] = []
 
-  for (const relPath of filePaths) {
+  for (const file of discoveredFiles) {
     try {
-      const absPath = path.join(projectRoot, relPath)
-      const hash = await calculateFileHash(absPath)
-      results.push({ path: relPath, hash })
+      const hash = await calculateFileHash(file.absolutePath)
+      results.push({ path: file.relativePath, hash })
     } catch {
-      // Skip files that can't be read
+      // Skip files that can't be read.
     }
   }
 
@@ -100,66 +85,9 @@ async function handleAudit() {
     files,
     timestamp: new Date().toISOString(),
     fileCount: files.length,
-  }
-}
-
-// ── Verify Action ──────────────────────────────────────────────────────────────
-
-interface ExpectedHash {
-  path: string
-  hash: string
-}
-
-interface Violation {
-  path: string
-  expected: string
-  actual: string
-}
-
-async function handleVerify(expectedHashes: ExpectedHash[]) {
-  const projectRoot = process.cwd()
-  const violations: Violation[] = []
-  const violationsSummary: string[] = []
-
-  for (const entry of expectedHashes) {
-    try {
-      const absPath = path.join(projectRoot, entry.path)
-      const actualHash = await calculateFileHash(absPath)
-
-      if (actualHash !== entry.hash) {
-        violations.push({
-          path: entry.path,
-          expected: entry.hash,
-          actual: actualHash,
-        })
-        violationsSummary.push(`⚠️ ${entry.path}: hash mismatch`)
-      }
-    } catch {
-      // File no longer exists or can't be read — treat as violation
-      violations.push({
-        path: entry.path,
-        expected: entry.hash,
-        actual: 'FILE_MISSING_OR_UNREADABLE',
-      })
-      violationsSummary.push(`🚫 ${entry.path}: file missing or unreadable`)
-    }
-  }
-
-  const integrity = violations.length === 0
-
-  // Dispatch Discord alert on integrity failure
-  if (!integrity) {
-    const alertMsg = violationsSummary.join('\n')
-    await dispatchDiscordAlert(
-      `**INTEGRITY VIOLATION DETECTED**\n${violations.length} file(s) modified:\n\n${alertMsg}`
-    )
-  }
-
-  return {
-    integrity,
-    violations,
-    checkedCount: expectedHashes.length,
-    timestamp: new Date().toISOString(),
+    integrityStatus: 'snapshot-only',
+    baselineConfigured: false,
+    verified: false,
   }
 }
 
@@ -171,7 +99,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json()
-    const { action, expectedHashes } = body
+    const { action } = body
 
     if (!action) {
       return NextResponse.json({ error: 'Missing required field: action' }, { status: 400 })
@@ -184,15 +112,14 @@ export async function POST(request: Request) {
       }
 
       case 'verify': {
-        if (!expectedHashes || !Array.isArray(expectedHashes) || expectedHashes.length === 0) {
-          return NextResponse.json(
-            { error: 'verify requires: expectedHashes (array of {path, hash})' },
-            { status: 400 }
-          )
-        }
-
-        const result = await handleVerify(expectedHashes)
-        return NextResponse.json({ success: true, action: 'verify', ...result })
+        return NextResponse.json({
+          success: false,
+          action: 'verify',
+          integrityStatus: 'snapshot-only',
+          baselineConfigured: false,
+          verified: false,
+          error: 'Verification is unavailable until a separately trusted baseline is configured.',
+        }, { status: 409 })
       }
 
       default:
